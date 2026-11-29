@@ -1,0 +1,426 @@
+import os
+import sqlite3
+
+from pathlib import Path
+from datetime import datetime, timezone
+from backend.models.security_event import SecurityEvent
+
+
+class DatabaseManager:
+
+    def __init__(self):
+
+        default_path = Path(__file__).parent / "sentinel.db"
+
+        self.db_path = Path(
+            os.getenv(
+                "SENTINEL_DB_PATH",
+                str(default_path)
+            )
+        )
+
+        self.db_path.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+
+    def connect(self):
+
+        return sqlite3.connect(self.db_path)
+
+
+    def initialize(self):
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        # Security Events
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                ip_address TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                details TEXT,
+                timestamp TEXT NOT NULL
+            )
+        """)
+
+
+        # Restricted Users
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS restricted_users (
+                user_id TEXT PRIMARY KEY,
+                restricted_at TEXT NOT NULL
+            )
+        """)
+
+
+        # Audit Logs
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                source TEXT NOT NULL,
+                reason TEXT,
+                timestamp TEXT NOT NULL
+            )
+        """)
+
+
+        # User Accounts
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                user_id TEXT PRIMARY KEY NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL
+                    CHECK(role IN ('ANALYST', 'EMPLOYEE')),
+                created_at TEXT NOT NULL
+            )
+        """)
+
+
+        # Database Migration
+        cursor.execute("PRAGMA table_info(events)")
+
+        existing_columns = set()
+
+        for column in cursor.fetchall():
+            existing_columns.add(column[1])
+
+        new_columns = {
+            "risk_score": "INTEGER",
+            "risk_level": "TEXT",
+            "action": "TEXT",
+            "restricted": "INTEGER"
+        }
+
+        for name, data_type in new_columns.items():
+
+            if name not in existing_columns:
+
+                cursor.execute(
+                    f"ALTER TABLE events ADD COLUMN {name} {data_type}"
+                )
+
+        conn.commit()
+        conn.close()
+
+
+    # ==========================
+    # Security Events
+    # ==========================
+
+    def save_event(self, event):
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            INSERT INTO events (
+                user_id,
+                ip_address,
+                event_type,
+                details,
+                timestamp,
+                risk_score,
+                risk_level,
+                action,
+                restricted
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            event.user_id,
+            event.ip_address,
+            event.event_type,
+            event.details,
+            event.timestamp.isoformat(),
+            event.risk_score,
+            event.risk_level,
+            event.action,
+            event.restricted
+        ))
+
+        conn.commit()
+        conn.close()
+
+
+    def load_events(self):
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT
+                user_id,
+                ip_address,
+                event_type,
+                details,
+                timestamp,
+                risk_score,
+                risk_level,
+                action,
+                restricted
+            FROM events
+            ORDER BY id ASC
+        """)
+
+        events = cursor.fetchall()
+
+        conn.close()
+
+        result = []
+
+        for row in events:
+
+            event = SecurityEvent(
+                row[0],
+                row[1],
+                row[2],
+                row[3]
+            )
+
+            event.timestamp = datetime.fromisoformat(
+                row[4]
+            )
+
+            event.risk_score = row[5]
+            event.risk_level = row[6]
+            event.action = row[7]
+
+            event.restricted = (
+                bool(row[8])
+                if row[8] is not None
+                else None
+            )
+
+            result.append(event)
+
+        return result
+
+
+    # ==========================
+    # Restricted Users
+    # ==========================
+
+    def save_restriction(self, user_id):
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            INSERT INTO restricted_users (
+                user_id,
+                restricted_at
+            )
+            VALUES (?, ?)
+            ON CONFLICT(user_id) DO NOTHING
+        """, (
+            user_id,
+            datetime.now(timezone.utc).isoformat()
+        ))
+
+        conn.commit()
+        conn.close()
+
+
+    def remove_restriction(self, user_id):
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            DELETE FROM restricted_users
+            WHERE user_id = ?
+        """, (user_id,))
+
+        conn.commit()
+        conn.close()
+
+
+    def load_restrictions(self):
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT user_id
+            FROM restricted_users
+        """)
+
+        rows = cursor.fetchall()
+
+        conn.close()
+
+        result = set()
+
+        for row in rows:
+            result.add(row[0])
+
+        return result
+
+
+    # ==========================
+    # Audit Logs
+    # ==========================
+
+    def save_audit_log(
+        self,
+        user_id,
+        action,
+        source,
+        reason=""
+    ):
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            INSERT INTO audit_logs (
+                user_id,
+                action,
+                source,
+                reason,
+                timestamp
+            )
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            user_id,
+            action,
+            source,
+            reason,
+            datetime.now(timezone.utc).isoformat()
+        ))
+
+        conn.commit()
+        conn.close()
+
+
+    def load_audit_logs(self):
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT
+                id,
+                user_id,
+                action,
+                source,
+                reason,
+                timestamp
+            FROM audit_logs
+            ORDER BY id DESC
+        """)
+
+        rows = cursor.fetchall()
+
+        conn.close()
+
+        result = []
+
+        for row in rows:
+
+            result.append({
+                "id": row[0],
+                "user_id": row[1],
+                "action": row[2],
+                "source": row[3],
+                "reason": row[4],
+                "timestamp": row[5]
+            })
+
+        return result
+
+
+    # ==========================
+    # User Accounts
+    # ==========================
+
+    def create_user(
+        self,
+        user_id,
+        password_hash,
+        role
+    ):
+
+        if role not in ("ANALYST", "EMPLOYEE"):
+
+            raise ValueError("Invalid user role")
+
+        if not user_id or not password_hash:
+
+            raise ValueError("Invalid user credentials")
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        try:
+
+            cursor.execute("""
+                INSERT INTO users (
+                    user_id,
+                    password_hash,
+                    role,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id) DO NOTHING
+            """, (
+                user_id,
+                password_hash,
+                role,
+                datetime.now(timezone.utc).isoformat()
+            ))
+
+            created = cursor.rowcount == 1
+
+            conn.commit()
+
+            return created
+
+        finally:
+
+            conn.close()
+
+
+    def get_user(self, user_id):
+
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        try:
+
+            cursor.execute("""
+                SELECT
+                    user_id,
+                    password_hash,
+                    role,
+                    created_at
+                FROM users
+                WHERE user_id = ?
+            """, (user_id,))
+
+            row = cursor.fetchone()
+
+            if row is None:
+
+                return None
+
+            return {
+                "user_id": row[0],
+                "password_hash": row[1],
+                "role": row[2],
+                "created_at": row[3]
+            }
+
+        finally:
+
+            conn.close()
+
+
+    def user_exists(self, user_id):
+
+        return self.get_user(user_id) is not None

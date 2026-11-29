@@ -1,0 +1,244 @@
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from backend.city.city_engine import EnhancedCityEngine
+from backend.city.city_event import CityEvent
+
+from backend.auth.auth_routes import require_analyst
+from backend.auth.agent_auth import require_agent
+
+
+router = APIRouter(
+    prefix="/city",
+    tags=["Smart City Cyber Defense"]
+)
+
+city = EnhancedCityEngine()
+
+
+class CityEventRequest(BaseModel):
+
+    asset_id: str
+    event_type: str
+
+    source_ip: str | None = None
+    destination_ip: str | None = None
+
+    details: str = ""
+
+    telemetry: dict[str, float] = Field(
+        default_factory=dict
+    )
+
+
+class ContainmentRequest(BaseModel):
+
+    approved: bool = False
+
+
+class RecoveryRequest(BaseModel):
+
+    threat_removed: bool = False
+    integrity_verified: bool = False
+    health_check_passed: bool = False
+    approved: bool = False
+
+
+@router.get("/status")
+async def get_city_status(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_city_status()
+
+
+@router.get("/assets")
+async def get_assets(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_assets()
+
+
+@router.get("/events")
+async def get_events(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_events()
+
+
+@router.post("/events")
+async def receive_city_event(
+    request: CityEventRequest,
+    agent: bool = Depends(require_agent)
+):
+
+    try:
+
+        event = CityEvent(
+            asset_id=request.asset_id,
+            event_type=request.event_type,
+            source_ip=request.source_ip,
+            destination_ip=request.destination_ip,
+            details=request.details,
+            telemetry=request.telemetry
+        )
+
+        return city.process_event(event)
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+
+@router.get("/incidents")
+async def get_incidents(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_incidents()
+
+
+@router.get("/continuity")
+async def get_continuity(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_continuity()
+
+
+@router.get("/assets/{asset_id}/recommendation")
+async def get_recommendation(
+    asset_id: str,
+    analyst: dict = Depends(require_analyst)
+):
+
+    try:
+
+        action = (
+            city.containment_engine.recommend_action(
+                asset_id
+            )
+        )
+
+        return {
+            "asset_id": asset_id,
+            "recommendation": action
+        }
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+
+@router.post("/assets/{asset_id}/contain")
+async def contain_asset(
+    asset_id: str,
+    request: ContainmentRequest,
+    analyst: dict = Depends(require_analyst)
+):
+
+    try:
+
+        return city.contain_asset(
+            asset_id=asset_id,
+            approved=request.approved
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+
+@router.post("/assets/{asset_id}/recover")
+async def recover_asset(
+    asset_id: str,
+    request: RecoveryRequest,
+    analyst: dict = Depends(require_analyst)
+):
+
+    try:
+
+        return city.recover_asset(
+            asset_id=asset_id,
+            threat_removed=request.threat_removed,
+            integrity_verified=request.integrity_verified,
+            health_check_passed=request.health_check_passed,
+            approved=request.approved
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+
+@router.get("/recovery-records")
+async def get_recovery_records(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_recovery_records()
+
+class CityTelemetryRequest(BaseModel):
+
+    asset_id: str
+
+    source_ip: str | None = None
+
+    destination_ip: str | None = None
+
+    telemetry: dict[str, float] = Field(
+        default_factory=dict
+    )
+
+
+@router.post("/telemetry")
+async def receive_city_telemetry(
+    request: CityTelemetryRequest,
+    agent: bool = Depends(require_agent)
+):
+
+    try:
+
+        return city.process_telemetry(
+            asset_id=request.asset_id,
+            telemetry=request.telemetry,
+            source_ip=request.source_ip,
+            destination_ip=request.destination_ip
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+
+@router.get("/continuity-history")
+async def get_continuity_history(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.monitoring.get_continuity_history()
+
+
+@router.get("/action-history")
+async def get_action_history(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.monitoring.get_action_history()

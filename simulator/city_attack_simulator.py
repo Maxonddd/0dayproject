@@ -1,0 +1,224 @@
+import os
+import time
+import requests
+from pathlib import Path
+
+
+class CityAttackSimulator:
+
+    def __init__(self):
+
+        self.api_url = (
+            "http://127.0.0.1:8000/city/events"
+        )
+
+        self.api_key = os.getenv("AGENT_API_KEY")
+
+        if not self.api_key:
+
+            env_path = (
+                Path(__file__).resolve().parents[1]
+                / ".env"
+            )
+
+            if env_path.exists():
+
+                for line in env_path.read_text().splitlines():
+
+                    key, separator, value = line.partition("=")
+
+                    if key.strip() == "AGENT_API_KEY":
+
+                        self.api_key = value.strip()
+                        break
+
+        if not self.api_key:
+            raise RuntimeError("Missing AGENT_API_KEY")
+
+        self.headers = {
+            "X-Agent-Key": self.api_key
+        }
+
+    def send_event(
+        self,
+        asset_id,
+        event_type,
+        details="",
+        source_ip=None,
+        telemetry=None
+    ):
+
+        payload = {
+            "asset_id": asset_id,
+            "event_type": event_type,
+            "details": details,
+            "source_ip": source_ip,
+            "telemetry": telemetry or {}
+        }
+
+        response = requests.post(
+            self.api_url,
+            json=payload,
+            headers=self.headers,
+            timeout=5
+        )
+
+        response.raise_for_status()
+
+        result = response.json()
+
+        event = result["event"]
+
+        print(
+            f"[{event['risk_level']}] "
+            f"{asset_id} | {event_type} | "
+            f"Risk: {event['risk_score']}"
+        )
+
+        print(
+            "Recommendation:",
+            result["recommendation"]
+        )
+
+        print(
+            "Incident:",
+            event["incident_id"]
+        )
+
+        print("-" * 50)
+
+        return result
+
+    def normal_activity(self):
+
+        print("\n=== NORMAL CITY ACTIVITY ===\n")
+
+        assets = [
+            "IT-001",
+            "TRF-001",
+            "TRF-002",
+            "CAM-001",
+            "CAM-002",
+            "IOT-001",
+            "IOT-002",
+            "WTR-001"
+        ]
+
+        for asset_id in assets:
+
+            self.send_event(
+                asset_id=asset_id,
+                event_type="NORMAL_ACTIVITY",
+                details="Routine system activity",
+                telemetry={
+                    "packet_rate": 120,
+                    "failed_connections": 0
+                }
+            )
+
+            time.sleep(1)
+
+    def coordinated_attack(self):
+
+        print("\n=== CITY INCIDENT SIMULATION ===\n")
+
+        self.send_event(
+            asset_id="IT-001",
+            event_type="UNUSUAL_CONNECTION",
+            source_ip="192.0.2.50",
+            details="Unexpected network activity",
+            telemetry={
+                "packet_rate": 1500,
+                "failed_connections": 12
+            }
+        )
+
+        time.sleep(3)
+
+        self.send_event(
+            asset_id="CAM-001",
+            event_type="VIDEO_STREAM_LOST",
+            details="Multiple video streams unavailable"
+        )
+
+        time.sleep(3)
+
+        self.send_event(
+            asset_id="IOT-001",
+            event_type="TELEMETRY_ANOMALY",
+            source_ip="192.0.2.50",
+            details="Unexpected sensor readings",
+            telemetry={
+                "packet_rate": 1300
+            }
+        )
+
+        time.sleep(3)
+
+        self.send_event(
+            asset_id="TRF-002",
+            event_type="INVALID_SIGNAL_STATE",
+            source_ip="192.0.2.50",
+            details="Unexpected traffic signal state"
+        )
+
+        time.sleep(3)
+
+        self.send_event(
+            asset_id="WTR-001",
+            event_type="SERVICE_TIMEOUT",
+            details="Water control service timeout"
+        )
+
+        print("\n=== SIMULATION COMPLETE ===")
+
+    def isolated_fault(self):
+
+        print("\n=== ISOLATED SYSTEM FAULT ===\n")
+
+        self.send_event(
+            asset_id="CAM-002",
+            event_type="VIDEO_STREAM_LOST",
+            details="Single camera stopped responding"
+        )
+
+    def run(self):
+
+        while True:
+
+            print("\n=== SENTINELFLOW CITY SIMULATOR ===")
+
+            print("1. Normal city activity")
+            print("2. Coordinated cyber incident")
+            print("3. Isolated system fault")
+            print("4. Exit")
+
+            choice = input("\nSelect scenario: ")
+
+            try:
+
+                if choice == "1":
+                    self.normal_activity()
+
+                elif choice == "2":
+                    self.coordinated_attack()
+
+                elif choice == "3":
+                    self.isolated_fault()
+
+                elif choice == "4":
+                    break
+
+                else:
+                    print("Invalid option")
+
+            except requests.RequestException as error:
+
+                print(f"API error: {error}")
+
+
+if __name__ == "__main__":
+
+    simulator = CityAttackSimulator()
+
+    simulator.run()

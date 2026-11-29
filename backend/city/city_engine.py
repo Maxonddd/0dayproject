@@ -1,0 +1,442 @@
+from datetime import datetime, timezone
+
+from backend.city.city_registry import CityRegistry
+from backend.city.city_detection_engine import CityDetectionEngine
+from backend.city.city_correlation_engine import CityCorrelationEngine
+from backend.city.city_impact_engine import CityImpactEngine
+from backend.city.city_containment_engine import CityContainmentEngine
+from backend.city.city_recovery_engine import CityRecoveryEngine
+from backend.city.city_continuity_engine import CityContinuityEngine
+
+
+class CityEngine:
+
+    def __init__(self):
+
+        self.registry = CityRegistry()
+
+        self.detector = CityDetectionEngine(
+            self.registry
+        )
+
+        self.correlator = CityCorrelationEngine(
+            self.registry
+        )
+
+        self.impact_engine = CityImpactEngine(
+            self.registry
+        )
+
+        self.containment_engine = CityContainmentEngine(
+            self.registry,
+            self.impact_engine
+        )
+
+        self.recovery_engine = CityRecoveryEngine(
+            self.registry
+        )
+
+        self.continuity_engine = CityContinuityEngine(
+            self.registry
+        )
+
+
+    def update_operational_status(self, asset, event):
+
+        outage_events = {
+            "VIDEO_STREAM_LOST",
+            "SERVICE_TIMEOUT",
+            "INVALID_SIGNAL_STATE"
+        }
+
+        if event.event_type in outage_events:
+
+            asset.operational_status = "OFFLINE"
+
+
+    def process_event(self, event):
+
+        event = self.detector.analyze_event(event)
+
+        asset = self.registry.get_asset(
+            event.asset_id
+        )
+
+        asset.risk_score = max(
+            asset.risk_score,
+            event.risk_score
+        )
+
+        if not asset.isolated:
+
+            if asset.risk_score >= 65:
+
+                asset.security_status = "HIGH_RISK"
+
+            elif asset.risk_score >= 30:
+
+                asset.security_status = "SUSPICIOUS"
+
+
+        # Update actual simulated service availability
+
+        self.update_operational_status(
+            asset,
+            event
+        )
+
+        asset.last_updated = datetime.now(
+            timezone.utc
+        )
+
+
+        # Correlation
+
+        event = self.correlator.correlate(event)
+
+        impact = None
+
+        if event.incident_id is not None:
+
+            incidents = self.correlator.get_incidents()
+
+            incident_events = incidents[
+                event.incident_id
+            ]
+
+            impact = self.impact_engine.assess_incident(
+                incident_events
+            )
+
+        elif event.risk_score >= 30:
+
+            impact = self.impact_engine.assess_incident(
+                [event]
+            )
+
+
+        # Response recommendation
+
+        recommendation = (
+            self.containment_engine.recommend_action(
+                event.asset_id
+            )
+        )
+
+        return {
+
+            "event": event.to_dict(),
+
+            "asset": asset.to_dict(),
+
+            "impact": impact,
+
+            "recommendation": recommendation,
+
+            "continuity": self.get_continuity()
+        }
+
+
+    def contain_asset(
+        self,
+        asset_id,
+        approved=False
+    ):
+
+        before = self.get_continuity()
+
+        result = self.containment_engine.contain_asset(
+            asset_id,
+            approved
+        )
+
+        result["continuity_before"] = before
+
+        result["continuity_after"] = (
+            self.get_continuity()
+        )
+
+        return result
+
+
+    def recover_asset(
+        self,
+        asset_id,
+        threat_removed=False,
+        integrity_verified=False,
+        health_check_passed=False,
+        approved=False
+    ):
+
+        before = self.get_continuity()
+
+        result = self.recovery_engine.recover_asset(
+            asset_id,
+            threat_removed,
+            integrity_verified,
+            health_check_passed,
+            approved
+        )
+
+        result = dict(result)
+
+        result["continuity_before"] = before
+
+        result["continuity_after"] = (
+            self.get_continuity()
+        )
+
+        return result
+
+
+    def get_assets(self):
+
+        return self.registry.to_dict()
+
+
+    def get_events(self):
+
+        result = []
+
+        for event in self.correlator.events:
+
+            result.append(event.to_dict())
+
+        return result
+
+
+    def get_incidents(self):
+
+        result = []
+
+        incidents = self.correlator.get_incidents()
+
+        for incident_id, events in incidents.items():
+
+            impact = self.impact_engine.assess_incident(
+                events
+            )
+
+            result.append({
+
+                "incident_id": incident_id,
+
+                "event_count": len(events),
+
+                "impact": impact,
+
+                "events": [
+                    event.to_dict()
+                    for event in events
+                ]
+            })
+
+        return result
+
+
+    def get_recovery_records(self):
+
+        return self.recovery_engine.get_recovery_records()
+
+
+    def get_continuity(self):
+
+        return self.continuity_engine.calculate_continuity()
+
+
+    def get_city_status(self):
+
+        return {
+
+            "assets": self.get_assets(),
+
+            "incidents": self.get_incidents(),
+
+            "continuity": self.get_continuity(),
+
+            "total_events": len(
+                self.correlator.events
+            ),
+
+            "recovery_records": self.get_recovery_records()
+        }
+
+# SENTINELFLOW_MONITORING_EXTENSION
+
+from backend.city.city_monitoring import CityMonitoring
+from backend.city.city_telemetry_engine import CityTelemetryEngine
+from backend.city.city_event import CityEvent
+
+
+class EnhancedCityEngine(CityEngine):
+
+    def __init__(self):
+
+        super().__init__()
+
+        self.monitoring = CityMonitoring()
+        self.telemetry_engine = CityTelemetryEngine()
+
+        self.monitoring.record_continuity(
+            self.get_continuity(),
+            "INITIAL_STATE"
+        )
+
+
+    def process_telemetry(
+        self,
+        asset_id,
+        telemetry,
+        source_ip=None,
+        destination_ip=None
+    ):
+
+        event_type = self.telemetry_engine.classify(
+            telemetry
+        )
+
+        event = CityEvent(
+            asset_id=asset_id,
+            event_type=event_type,
+            source_ip=source_ip,
+            destination_ip=destination_ip,
+            details="Classified from received telemetry",
+            telemetry=telemetry
+        )
+
+        return self.process_event(event)
+
+
+    def process_event(self, event):
+
+        result = super().process_event(event)
+
+        self.monitoring.record_continuity(
+            result["continuity"],
+            event.event_type + ": " + event.asset_id
+        )
+
+        return result
+
+
+    def contain_asset(self, asset_id, approved=False):
+
+        result = super().contain_asset(
+            asset_id,
+            approved
+        )
+
+        self.monitoring.record_action(
+            asset_id,
+            "CONTAIN",
+            result
+        )
+
+        self.monitoring.record_continuity(
+            result["continuity_after"],
+            "CONTAIN: " + asset_id
+        )
+
+        return result
+
+
+    def recover_asset(
+        self,
+        asset_id,
+        threat_removed=False,
+        integrity_verified=False,
+        health_check_passed=False,
+        approved=False
+    ):
+
+        result = super().recover_asset(
+            asset_id,
+            threat_removed,
+            integrity_verified,
+            health_check_passed,
+            approved
+        )
+
+        self.monitoring.record_action(
+            asset_id,
+            "RECOVER",
+            result
+        )
+
+        self.monitoring.record_continuity(
+            result["continuity_after"],
+            "RECOVER: " + asset_id
+        )
+
+        return result
+
+
+    def get_incidents(self):
+
+        incidents = super().get_incidents()
+
+        for incident in incidents:
+
+            observed = incident["impact"]["observed_assets"]
+
+            assets = [
+                self.registry.get_asset(asset_id)
+                for asset_id in observed
+            ]
+
+            unresolved = [
+                asset.asset_id
+                for asset in assets
+                if asset.risk_score >= 30
+                or asset.operational_status != "ONLINE"
+                or asset.isolated
+            ]
+
+            contained = [
+                asset.asset_id
+                for asset in assets
+                if asset.isolated
+            ]
+
+            recovered = [
+                asset.asset_id
+                for asset in assets
+                if asset.security_status == "RECOVERED"
+                and asset.risk_score == 0
+                and asset.operational_status == "ONLINE"
+            ]
+
+            if not unresolved:
+                status = "RESOLVED"
+
+            elif contained or recovered:
+                status = "RESPONSE_IN_PROGRESS"
+
+            else:
+                status = "UNDER_INVESTIGATION"
+
+            incident["status"] = status
+
+            incident["response_progress"] = {
+                "total_assets": len(assets),
+                "unresolved_assets": unresolved,
+                "contained_assets": contained,
+                "recovered_assets": recovered
+            }
+
+        return incidents
+
+
+    def get_city_status(self):
+
+        result = super().get_city_status()
+
+        result["continuity_history"] = (
+            self.monitoring.get_continuity_history()
+        )
+
+        result["action_history"] = (
+            self.monitoring.get_action_history()
+        )
+
+        return result
