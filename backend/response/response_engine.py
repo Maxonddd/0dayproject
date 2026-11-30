@@ -1,3 +1,4 @@
+
 class ResponseEngine:
 
     def __init__(self, risk_engine, db):
@@ -5,16 +6,33 @@ class ResponseEngine:
         self.db = db
         self.restricted_users = self.db.load_restrictions()
 
-    def respond(self, user_id):
+    def respond(
+        self,
+        user_id,
+        allow_restriction=True,
+        source=None
+    ):
 
-        level = self.risk_engine.get_risk_level(user_id)
+        if source not in ("SIMULATOR",):
+            allow_restriction = False
+
+        level = self.risk_engine.get_risk_level(
+            user_id,
+            source
+        )
 
         if user_id in self.restricted_users:
             return "ALREADY_RESTRICTED"
 
         if level == "HIGH":
 
-            score = self.risk_engine.calculate_risk(user_id)
+            if not allow_restriction:
+                return "ALERT"
+
+            score = self.risk_engine.calculate_risk(
+                user_id,
+                source
+            )
 
             self.db.save_restriction(user_id)
             self.restricted_users.add(user_id)

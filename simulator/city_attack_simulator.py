@@ -1,4 +1,7 @@
 import os
+import json
+import tempfile
+from datetime import datetime, timezone
 import time
 import requests
 from pathlib import Path
@@ -9,10 +12,10 @@ class CityAttackSimulator:
     def __init__(self):
 
         self.api_url = (
-            "http://127.0.0.1:8000/city/events"
+            "http://127.0.0.1:8000/city/simulation/events"
         )
 
-        self.api_key = os.getenv("AGENT_API_KEY")
+        self.api_key = os.getenv("SIMULATION_API_KEY")
 
         if not self.api_key:
 
@@ -27,16 +30,16 @@ class CityAttackSimulator:
 
                     key, separator, value = line.partition("=")
 
-                    if key.strip() == "AGENT_API_KEY":
+                    if key.strip() == "SIMULATION_API_KEY":
 
                         self.api_key = value.strip()
                         break
 
         if not self.api_key:
-            raise RuntimeError("Missing AGENT_API_KEY")
+            raise RuntimeError("Missing SIMULATION_API_KEY")
 
         self.headers = {
-            "X-Agent-Key": self.api_key
+            "X-Simulation-Key": self.api_key
         }
 
     def send_event(
@@ -60,7 +63,8 @@ class CityAttackSimulator:
             self.api_url,
             json=payload,
             headers=self.headers,
-            timeout=5
+            timeout=5,
+            allow_redirects=False
         )
 
         response.raise_for_status()
@@ -118,11 +122,73 @@ class CityAttackSimulator:
 
             time.sleep(1)
 
+    def evidence_path(self):
+
+        return (
+            Path(__file__).resolve().parents[1]
+            / "agent"
+            / "state"
+            / "scenario_evidence.json"
+        )
+
+    def clear_scenario_evidence(self):
+
+        self.evidence_path().unlink(missing_ok=True)
+
+    def publish_scenario_evidence(self, incident_id):
+
+        if not isinstance(incident_id, str) or not incident_id:
+            raise ValueError("Missing incident ID")
+
+        path = self.evidence_path()
+
+        path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+            mode=0o700
+        )
+
+        evidence = {
+            "incident_id": incident_id,
+            "asset_id": "IT-001",
+            "source": "SIMULATION",
+            "scenario_finished": True,
+            "timestamp": datetime.now(
+                timezone.utc
+            ).isoformat()
+        }
+
+        fd, temporary = tempfile.mkstemp(
+            dir=path.parent,
+            prefix=".scenario_"
+        )
+
+        try:
+
+            with os.fdopen(fd, "w") as file:
+
+                json.dump(evidence, file)
+
+                file.flush()
+
+                os.fsync(file.fileno())
+
+            os.replace(temporary, path)
+
+        finally:
+
+            Path(temporary).unlink(missing_ok=True)
+
+        print("[EVIDENCE] Simulation completed")
+        print("[INCIDENT]", incident_id)
+
     def coordinated_attack(self):
 
         print("\n=== CITY INCIDENT SIMULATION ===\n")
 
-        self.send_event(
+        self.clear_scenario_evidence()
+
+        initial_result = self.send_event(
             asset_id="IT-001",
             event_type="UNUSUAL_CONNECTION",
             source_ip="192.0.2.50",
@@ -169,6 +235,10 @@ class CityAttackSimulator:
             event_type="SERVICE_TIMEOUT",
             details="Water control service timeout"
         )
+
+        incident_id = initial_result["event"]["incident_id"]
+
+        self.publish_scenario_evidence(incident_id)
 
         print("\n=== SIMULATION COMPLETE ===")
 

@@ -31,6 +31,7 @@ import {
 
 
 interface SecurityEvent {
+  source?: string | null
   user_id: string
   ip_address: string
   event_type: string
@@ -854,6 +855,7 @@ function SOCDashboard({
                   <th className="p-3">User</th>
                   <th className="p-3">IP Address</th>
                   <th className="p-3">Event Type</th>
+                  <th className="p-3">Source</th>
                   <th className="p-3">Risk Level</th>
                   <th className="p-3">Risk Score</th>
                   <th className="p-3">Response</th>
@@ -907,6 +909,24 @@ function SOCDashboard({
                     }`}>
 
                       {event.event_type}
+
+                    </td>
+
+                    <td className="p-3">
+
+                      <span className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap ${
+                        event.source === 'AUTHENTICATION'
+                          ? 'bg-green-500/20 text-green-400'
+                          : event.source === 'LOG_AGENT'
+                          ? 'bg-cyan-500/20 text-cyan-400'
+                          : event.source === 'SIMULATOR'
+                          ? 'bg-purple-500/20 text-purple-400'
+                          : 'bg-slate-700 text-slate-400'
+                      }`}>
+
+                        {event.source ?? 'LEGACY'}
+
+                      </span>
 
                     </td>
 

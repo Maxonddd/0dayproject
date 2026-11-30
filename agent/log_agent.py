@@ -1,3 +1,4 @@
+
 import os
 import time
 import requests
@@ -11,21 +12,54 @@ class LogAgent:
 
         self.parser = LogParser()
 
-        self.api_url = os.getenv(
-            "SENTINEL_API_URL",
-            "http://127.0.0.1:8000/events"
-        )
+        self.mode = os.getenv(
+            "AGENT_MODE",
+            "REAL"
+        ).upper()
 
-        self.api_key = os.getenv("AGENT_API_KEY")
+        if self.mode == "SIMULATION":
+
+            self.api_url = os.getenv(
+                "SENTINEL_API_URL",
+                "http://127.0.0.1:8000/simulation/events"
+            )
+
+            self.api_key = os.getenv(
+                "SIMULATION_API_KEY"
+            )
+
+            header_name = "X-Simulation-Key"
+
+        elif self.mode == "REAL":
+
+            self.api_url = os.getenv(
+                "SENTINEL_API_URL",
+                "http://127.0.0.1:8000/events"
+            )
+
+            self.api_key = os.getenv(
+                "AGENT_API_KEY"
+            )
+
+            header_name = "X-Agent-Key"
+
+        else:
+
+            raise RuntimeError(
+                "Invalid AGENT_MODE"
+            )
 
         if not self.api_key:
+
             raise RuntimeError(
-                "AGENT_API_KEY is not configured"
+                f"API key missing for mode: {self.mode}"
             )
 
         self.headers = {
-            "X-Agent-Key": self.api_key
+            header_name: self.api_key
         }
+
+        print(f"Agent mode: {self.mode}")
 
     def send_event(self, event):
 
@@ -84,9 +118,12 @@ if __name__ == "__main__":
 
     agent = LogAgent()
 
-    log_path = os.getenv(
-        "LOG_FILE_PATH",
-        "agent/test_auth.log"
-    )
+    log_path = os.getenv("LOG_FILE_PATH")
+
+    if not log_path:
+
+        raise RuntimeError(
+            "LOG_FILE_PATH is not configured"
+        )
 
     agent.monitor_file(log_path)

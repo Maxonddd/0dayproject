@@ -1,3 +1,4 @@
+import os
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -6,6 +7,7 @@ from backend.city.city_event import CityEvent
 
 from backend.auth.auth_routes import require_analyst
 from backend.auth.agent_auth import require_agent
+from backend.auth.simulation_auth import require_simulation
 
 
 router = APIRouter(
@@ -14,6 +16,7 @@ router = APIRouter(
 )
 
 city = EnhancedCityEngine()
+simulation_city = EnhancedCityEngine()
 
 
 class CityEventRequest(BaseModel):
@@ -145,19 +148,10 @@ async def contain_asset(
     analyst: dict = Depends(require_analyst)
 ):
 
-    try:
-
-        return city.contain_asset(
-            asset_id=asset_id,
-            approved=request.approved
-        )
-
-    except ValueError as error:
-
-        raise HTTPException(
-            status_code=404,
-            detail=str(error)
-        )
+    raise HTTPException(
+        status_code=409,
+        detail="Approved response plan required"
+    )
 
 
 @router.post("/assets/{asset_id}/recover")
@@ -167,22 +161,10 @@ async def recover_asset(
     analyst: dict = Depends(require_analyst)
 ):
 
-    try:
-
-        return city.recover_asset(
-            asset_id=asset_id,
-            threat_removed=request.threat_removed,
-            integrity_verified=request.integrity_verified,
-            health_check_passed=request.health_check_passed,
-            approved=request.approved
-        )
-
-    except ValueError as error:
-
-        raise HTTPException(
-            status_code=404,
-            detail=str(error)
-        )
+    raise HTTPException(
+        status_code=409,
+        detail="Approved response plan required"
+    )
 
 
 @router.get("/recovery-records")
@@ -242,3 +224,52 @@ async def get_action_history(
 ):
 
     return city.monitoring.get_action_history()
+
+
+@router.post("/simulation/events")
+async def receive_simulated_city_event(
+    request: CityEventRequest,
+    simulation: bool = Depends(require_simulation)
+):
+
+    try:
+
+        event = CityEvent(
+            asset_id=request.asset_id,
+            event_type=request.event_type,
+            source_ip=request.source_ip,
+            destination_ip=request.destination_ip,
+            details=request.details,
+            telemetry=request.telemetry
+        )
+
+        result = simulation_city.process_event(event)
+
+        result["execution_mode"] = "SIMULATION"
+
+        return result
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+
+@router.get("/simulation/status")
+async def get_simulated_city_status(
+    analyst: dict = Depends(require_analyst)
+):
+
+    if os.getenv("SIMULATION_ENABLED", "false").lower() != "true":
+        raise HTTPException(
+            status_code=403,
+            detail="Simulation disabled"
+        )
+
+    result = simulation_city.get_city_status()
+
+    result["execution_mode"] = "SIMULATION"
+
+    return result

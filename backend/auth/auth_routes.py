@@ -1,5 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+
+import logging
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Request
+)
+
+from fastapi.security import (
+    HTTPBearer,
+    HTTPAuthorizationCredentials
+)
+
 from pydantic import BaseModel, Field
 
 from backend.auth.auth_manager import AuthManager
@@ -10,6 +23,8 @@ router = APIRouter(
     prefix="/auth",
     tags=["Authentication"]
 )
+
+logger = logging.getLogger(__name__)
 
 db = DatabaseManager()
 auth = AuthManager()
@@ -28,11 +43,52 @@ class LoginRequest(BaseModel):
 
 
 # ==========================
+# Authentication Monitoring
+# ==========================
+
+def record_login_event(
+    http_request,
+    user_id,
+    event_type,
+    details
+):
+
+    ip_address = (
+        http_request.client.host
+        if http_request.client is not None
+        else "UNKNOWN"
+    )
+
+    try:
+
+        event_service = (
+            http_request.app.state.event_service
+        )
+
+        event_service.process_event(
+            user_id=user_id,
+            ip_address=ip_address,
+            event_type=event_type,
+            details=details,
+            source="AUTHENTICATION"
+        )
+
+    except Exception:
+
+        logger.error(
+            "Failed to record authentication event"
+        )
+
+
+# ==========================
 # Login
 # ==========================
 
 @router.post("/login")
-def login(request: LoginRequest):
+def login(
+    request: LoginRequest,
+    http_request: Request
+):
 
     user = db.get_user(request.user_id)
 
@@ -49,6 +105,13 @@ def login(request: LoginRequest):
 
     if user is None or not valid_password:
 
+        record_login_event(
+            http_request=http_request,
+            user_id=request.user_id,
+            event_type="LOGIN_FAILED",
+            details="Authentication attempt failed"
+        )
+
         raise HTTPException(
             status_code=401,
             detail="Invalid username or password"
@@ -57,6 +120,13 @@ def login(request: LoginRequest):
     token = auth.create_token(
         user["user_id"],
         user["role"]
+    )
+
+    record_login_event(
+        http_request=http_request,
+        user_id=user["user_id"],
+        event_type="LOGIN_SUCCESS",
+        details="Authentication successful"
     )
 
     return {

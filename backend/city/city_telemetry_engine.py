@@ -21,6 +21,9 @@ class CityTelemetryEngine:
         if telemetry.get("sensor_deviation", 0) >= 30:
             return "TELEMETRY_ANOMALY"
 
+        if telemetry.get("network_anomaly", 0) > 0:
+            return "UNUSUAL_CONNECTION"
+
         if (
             telemetry.get("packet_rate", 0) > 1000
             or telemetry.get("failed_connections", 0) >= 10

@@ -1,3 +1,4 @@
+
 services:
   backend:
     build:
@@ -9,11 +10,16 @@ services:
     environment:
       SENTINEL_DB_PATH: /data/sentinel.db
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      EXECUTOR_API_KEY: ${EXECUTOR_API_KEY:?EXECUTOR_API_KEY is required}
       AGENT_API_KEY: ${AGENT_API_KEY:?AGENT_API_KEY is required}
+      SIMULATION_ENABLED: ${SIMULATION_ENABLED:-false}
+      SIMULATION_API_KEY: ${SIMULATION_API_KEY:?SIMULATION_API_KEY is required}
     volumes:
       - sentinel_data:/data
 
   agent:
+    profiles:
+      - simulation
     build:
       context: .
       dockerfile: Dockerfile.agent
@@ -21,9 +27,10 @@ services:
     depends_on:
       - backend
     environment:
-      SENTINEL_API_URL: http://backend:8000/events
+      AGENT_MODE: SIMULATION
+      SENTINEL_API_URL: http://backend:8000/simulation/events
       LOG_FILE_PATH: /logs/test_auth.log
-      AGENT_API_KEY: ${AGENT_API_KEY:?AGENT_API_KEY is required}
+      SIMULATION_API_KEY: ${SIMULATION_API_KEY:?SIMULATION_API_KEY is required}
     volumes:
       - ./agent/test_auth.log:/logs/test_auth.log:ro
 

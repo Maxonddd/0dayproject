@@ -10,12 +10,19 @@ class CityCorrelationEngine:
 
         self.events = []
 
-        self.correlation_window = timedelta(seconds=120)
+        self.correlation_window = timedelta(
+            seconds=120
+        )
 
-    def are_related(self, first_event, second_event):
+    def are_related(
+        self,
+        first_event,
+        second_event
+    ):
 
         time_difference = abs(
-            first_event.timestamp - second_event.timestamp
+            first_event.timestamp
+            - second_event.timestamp
         )
 
         if time_difference > self.correlation_window:
@@ -34,7 +41,8 @@ class CityCorrelationEngine:
         # Shared source IP
         if (
             first_event.source_ip
-            and first_event.source_ip == second_event.source_ip
+            and first_event.source_ip
+            == second_event.source_ip
         ):
             return True
 
@@ -60,48 +68,42 @@ class CityCorrelationEngine:
 
     def correlate(self, event):
 
+        if event.risk_score < 30:
+
+            self.events.append(event)
+
+            return event
+
         related_events = []
 
-        if event.risk_score >= 30:
+        for previous_event in self.events:
 
-            for previous_event in self.events:
+            if self.are_related(
+                event,
+                previous_event
+            ):
 
-                if self.are_related(event, previous_event):
+                related_events.append(
+                    previous_event
+                )
 
-                    related_events.append(previous_event)
+        incident_ids = {
+            previous_event.incident_id
 
-        if related_events:
+            for previous_event in related_events
 
-            incident_ids = set()
+            if previous_event.incident_id is not None
+        }
 
-            for previous_event in related_events:
+        if len(incident_ids) == 1:
 
-                if previous_event.incident_id is not None:
+            event.incident_id = next(
+                iter(incident_ids)
+            )
 
-                    incident_ids.add(
-                        previous_event.incident_id
-                    )
+        else:
 
-            if incident_ids:
-
-                incident_id = sorted(incident_ids)[0]
-
-                # Merge previously related incidents
-                for previous_event in self.events:
-
-                    if previous_event.incident_id in incident_ids:
-
-                        previous_event.incident_id = incident_id
-
-            else:
-
-                incident_id = str(uuid4())
-
-            event.incident_id = incident_id
-
-            for previous_event in related_events:
-
-                previous_event.incident_id = incident_id
+            event.incident_id = str(uuid4())
 
         self.events.append(event)
 
@@ -120,6 +122,8 @@ class CityCorrelationEngine:
 
                 incidents[event.incident_id] = []
 
-            incidents[event.incident_id].append(event)
+            incidents[event.incident_id].append(
+                event
+            )
 
         return incidents

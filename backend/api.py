@@ -1,12 +1,16 @@
+
 from backend.database.db_manager import DatabaseManager
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from backend.auth.agent_auth import require_agent
+from backend.auth.simulation_auth import require_simulation
 from backend.city.city_routes import router as city_router
+from backend.response.action_routes import router as action_router
+from backend.response.response_plan_routes import router as response_plan_router
+from backend.response.executor_routes import router as executor_router
 
 from fastapi import (
     FastAPI,
     WebSocket,
-    WebSocketDisconnect,
     HTTPException,
     Depends
 )
@@ -19,12 +23,12 @@ from backend.auth.auth_routes import (
 )
 
 from backend.realtime.connection_manager import ConnectionManager
-from backend.models.security_event import SecurityEvent
 from backend.collector.event_collector import EventCollector
 from backend.detection.detection_engine import DetectionEngine
 from backend.risk.risk_engine import RiskEngine
 from backend.response.response_engine import ResponseEngine
 from backend.permissions.permission_engine import PermissionEngine
+from backend.services.event_service import EventService
 
 
 app = FastAPI(title="SentinelFlow API")
@@ -36,6 +40,9 @@ db.initialize()
 
 app.include_router(auth_router)
 app.include_router(city_router)
+app.include_router(action_router)
+app.include_router(response_plan_router)
+app.include_router(executor_router)
 
 collector = EventCollector()
 detector = DetectionEngine(collector)
@@ -43,6 +50,15 @@ risk_engine = RiskEngine(detector)
 response_engine = ResponseEngine(risk_engine, db)
 
 permission_engine = PermissionEngine(response_engine)
+
+event_service = EventService(
+    collector,
+    risk_engine,
+    response_engine,
+    db
+)
+
+app.state.event_service = event_service
 
 
 # Load historical events
@@ -87,10 +103,10 @@ resources = {
 
 class EventRequest(BaseModel):
 
-    user_id: str
-    ip_address: str
-    event_type: str
-    details: str = ""
+    user_id: str = Field(min_length=1, max_length=128)
+    ip_address: str = Field(min_length=1, max_length=128)
+    event_type: str = Field(min_length=1, max_length=64)
+    details: str = Field(default="", max_length=2048)
 
 
 def serialize_event(event):
@@ -100,12 +116,42 @@ def serialize_event(event):
         "ip_address": event.ip_address,
         "event_type": event.event_type,
         "details": event.details,
+        "source": event.source,
         "timestamp": event.timestamp.isoformat(),
         "risk_score": event.risk_score,
         "risk_level": event.risk_level,
         "action": event.action,
         "restricted": event.restricted
     }
+
+
+def get_current_risk(user_id):
+
+    with event_service.lock:
+
+        events = collector.get_events_by_user(user_id)
+
+        sources = {
+            event.source for event in events
+        }
+
+        scores = [
+            risk_engine.calculate_risk(user_id, source)
+            for source in sources
+        ]
+
+        score = max(scores, default=0)
+
+        if score >= 70:
+            level = "HIGH"
+
+        elif score >= 30:
+            level = "MEDIUM"
+
+        else:
+            level = "LOW"
+
+        return score, level
 
 
 # ==========================
@@ -122,7 +168,7 @@ def home():
 
 
 # ==========================
-# Event Collection
+# Real Agent Event Collection
 # ==========================
 
 @app.post("/events")
@@ -131,32 +177,52 @@ async def receive_event(
     agent: bool = Depends(require_agent)
 ):
 
-    event = SecurityEvent(
-        request.user_id,
-        request.ip_address,
-        request.event_type,
-        request.details
+    event = event_service.process_event(
+        user_id=request.user_id,
+        ip_address=request.ip_address,
+        event_type=request.event_type,
+        details=request.details,
+        source="LOG_AGENT"
     )
 
-    collector.add_event(event)
+    result = serialize_event(event)
 
-    event.risk_score = risk_engine.calculate_risk(
-        event.user_id
+    await manager.broadcast(result)
+
+    return result
+
+
+# ==========================
+# Simulation Event Collection
+# ==========================
+
+@app.post("/simulation/events")
+async def receive_simulation_event(
+    request: EventRequest,
+    simulation: bool = Depends(require_simulation)
+):
+
+    if not request.user_id.startswith("demo_"):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Simulation requires a demo user"
+        )
+
+    if db.user_exists(request.user_id):
+
+        raise HTTPException(
+            status_code=403,
+            detail="Simulation cannot target real accounts"
+        )
+
+    event = event_service.process_event(
+        user_id=request.user_id,
+        ip_address=request.ip_address,
+        event_type=request.event_type,
+        details=request.details,
+        source="SIMULATOR"
     )
-
-    event.risk_level = risk_engine.get_risk_level(
-        event.user_id
-    )
-
-    event.action = response_engine.respond(
-        event.user_id
-    )
-
-    event.restricted = response_engine.is_restricted(
-        event.user_id
-    )
-
-    db.save_event(event)
 
     result = serialize_event(event)
 
@@ -175,12 +241,12 @@ async def get_events(
     analyst: dict = Depends(require_analyst)
 ):
 
-    result = []
+    with event_service.lock:
 
-    for event in collector.events:
-        result.append(serialize_event(event))
-
-    return result
+        return [
+            serialize_event(event)
+            for event in collector.events
+        ]
 
 
 # ==========================
@@ -194,12 +260,16 @@ async def get_user_risk(
     analyst: dict = Depends(require_analyst)
 ):
 
-    return {
-        "user_id": user_id,
-        "risk_score": risk_engine.calculate_risk(user_id),
-        "risk_level": risk_engine.get_risk_level(user_id),
-        "restricted": response_engine.is_restricted(user_id)
-    }
+    with event_service.lock:
+
+        score, level = get_current_risk(user_id)
+
+        return {
+            "user_id": user_id,
+            "risk_score": score,
+            "risk_level": level,
+            "restricted": response_engine.is_restricted(user_id)
+        }
 
 
 # ==========================
@@ -213,55 +283,68 @@ async def investigate_user(
     analyst: dict = Depends(require_analyst)
 ):
 
-    events = collector.get_events_by_user(user_id)
+    with event_service.lock:
 
-    failed_logins = 0
-    successful_logins = 0
-    ip_addresses = set()
-    peak_risk_score = None
-    timeline = []
+        events = list(
+            collector.get_events_by_user(user_id)
+        )
 
-    for event in events:
+        score, level = get_current_risk(user_id)
 
-        if event.event_type == "LOGIN_FAILED":
-            failed_logins += 1
+        restricted = response_engine.is_restricted(
+            user_id
+        )
 
-        elif event.event_type == "LOGIN_SUCCESS":
-            successful_logins += 1
+        failed_logins = 0
+        successful_logins = 0
+        ip_addresses = set()
+        sources = set()
+        peak_risk_score = None
+        timeline = []
 
-        ip_addresses.add(event.ip_address)
+        for event in events:
 
-        if event.risk_score is not None:
+            if event.event_type == "LOGIN_FAILED":
+                failed_logins += 1
 
-            if (
-                peak_risk_score is None
-                or event.risk_score > peak_risk_score
-            ):
+            elif event.event_type == "LOGIN_SUCCESS":
+                successful_logins += 1
 
-                peak_risk_score = event.risk_score
+            ip_addresses.add(event.ip_address)
+            sources.add(event.source)
 
-        timeline.append(serialize_event(event))
+            if event.risk_score is not None:
 
-    audit_logs = []
+                if (
+                    peak_risk_score is None
+                    or event.risk_score > peak_risk_score
+                ):
 
-    for log in db.load_audit_logs():
+                    peak_risk_score = event.risk_score
 
-        if log["user_id"] == user_id:
-            audit_logs.append(log)
+            timeline.append(serialize_event(event))
 
-    return {
-        "user_id": user_id,
-        "total_events": len(events),
-        "failed_logins": failed_logins,
-        "successful_logins": successful_logins,
-        "ip_addresses": sorted(ip_addresses),
-        "current_risk_score": risk_engine.calculate_risk(user_id),
-        "current_risk_level": risk_engine.get_risk_level(user_id),
-        "peak_risk_score": peak_risk_score,
-        "restricted": response_engine.is_restricted(user_id),
-        "timeline": timeline,
-        "audit_logs": audit_logs
-    }
+        audit_logs = []
+
+        for log in db.load_audit_logs():
+
+            if log["user_id"] == user_id:
+                audit_logs.append(log)
+
+        return {
+            "user_id": user_id,
+            "total_events": len(events),
+            "failed_logins": failed_logins,
+            "successful_logins": successful_logins,
+            "ip_addresses": sorted(ip_addresses),
+            "sources": sorted(sources),
+            "current_risk_score": score,
+            "current_risk_level": level,
+            "peak_risk_score": peak_risk_score,
+            "restricted": restricted,
+            "timeline": timeline,
+            "audit_logs": audit_logs
+        }
 
 
 # ==========================
@@ -366,13 +449,15 @@ async def release_user(
     analyst: dict = Depends(require_analyst)
 ):
 
-    released = response_engine.release_user(user_id)
+    with event_service.lock:
 
-    return {
-        "user_id": user_id,
-        "released": released,
-        "restricted": response_engine.is_restricted(user_id)
-    }
+        released = response_engine.release_user(user_id)
+
+        return {
+            "user_id": user_id,
+            "released": released,
+            "restricted": response_engine.is_restricted(user_id)
+        }
 
 
 # ==========================
@@ -385,12 +470,14 @@ async def get_restricted_users(
     analyst: dict = Depends(require_analyst)
 ):
 
-    users = db.load_restrictions()
+    with event_service.lock:
 
-    return {
-        "count": len(users),
-        "users": sorted(users)
-    }
+        users = db.load_restrictions()
+
+        return {
+            "count": len(users),
+            "users": sorted(users)
+        }
 
 
 # ==========================

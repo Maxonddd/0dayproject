@@ -11,6 +11,7 @@ import {
 import { authFetch } from "../auth/auth";
 
 import CityTopology from "./CityTopology";
+import ResponsePlanCenter from "./ResponsePlanCenter";
 import CityIncidentCenter from "./CityIncidentCenter";
 import CityContinuityHistory from "./CityContinuityHistory";
 import CityResponseHistory from "./CityResponseHistory";
@@ -334,6 +335,8 @@ export default function CityDashboard() {
                 </div>
             )}
 
+
+            <ResponsePlanCenter />
 
             {/* Interactive City Topology */}
 

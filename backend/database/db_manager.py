@@ -1,3 +1,4 @@
+
 import os
 import sqlite3
 
@@ -94,7 +95,8 @@ class DatabaseManager:
             "risk_score": "INTEGER",
             "risk_level": "TEXT",
             "action": "TEXT",
-            "restricted": "INTEGER"
+            "restricted": "INTEGER",
+            "source": "TEXT NOT NULL DEFAULT 'LEGACY'"
         }
 
         for name, data_type in new_columns.items():
@@ -128,9 +130,10 @@ class DatabaseManager:
                 risk_score,
                 risk_level,
                 action,
-                restricted
+                restricted,
+                source
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             event.user_id,
             event.ip_address,
@@ -140,7 +143,8 @@ class DatabaseManager:
             event.risk_score,
             event.risk_level,
             event.action,
-            event.restricted
+            event.restricted,
+            event.source
         ))
 
         conn.commit()
@@ -162,7 +166,8 @@ class DatabaseManager:
                 risk_score,
                 risk_level,
                 action,
-                restricted
+                restricted,
+                source
             FROM events
             ORDER BY id ASC
         """)
@@ -179,7 +184,8 @@ class DatabaseManager:
                 row[0],
                 row[1],
                 row[2],
-                row[3]
+                row[3],
+                source=row[9]
             )
 
             event.timestamp = datetime.fromisoformat(
@@ -353,6 +359,13 @@ class DatabaseManager:
         if not user_id or not password_hash:
 
             raise ValueError("Invalid user credentials")
+
+        # Reserve demo identities for simulation only
+        if user_id.lower().startswith("demo_"):
+
+            raise ValueError(
+                "The demo_ prefix is reserved for simulation"
+            )
 
         conn = self.connect()
         cursor = conn.cursor()
