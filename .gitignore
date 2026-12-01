@@ -1,0 +1,17 @@
+# Secrets
+.env
+
+# Local database
+*.db
+
+# Runtime state
+agent/state/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node
+node_modules/
+frontend/dist/

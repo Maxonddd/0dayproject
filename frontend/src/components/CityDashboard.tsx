@@ -16,6 +16,12 @@ import CityIncidentCenter from "./CityIncidentCenter";
 import CityContinuityHistory from "./CityContinuityHistory";
 import CityResponseHistory from "./CityResponseHistory";
 import CityAssetInvestigation from "./CityAssetInvestigation";
+import CityRecoveryPriorities, {
+    type RecoveryPriority
+} from "./CityRecoveryPriorities";
+import CityRecoveryPlan, {
+    type RecoveryPlan
+} from "./CityRecoveryPlan";
 
 
 interface CityAsset {
@@ -90,6 +96,8 @@ interface CityIncident {
 interface CityStatus {
     continuity_history?: ContinuityRecord[];
     action_history?: ActionRecord[];
+    recovery_priorities?: RecoveryPriority[];
+    recovery_plan?: RecoveryPlan;
     assets: CityAsset[];
     incidents: CityIncident[];
     total_events: number;
@@ -355,6 +363,16 @@ export default function CityDashboard() {
                 <>
                     <CityIncidentCenter
                         incidents={city.incidents}
+                        onAssetSelect={setSelectedAssetId}
+                    />
+
+                    <CityRecoveryPlan
+                        plan={city.recovery_plan}
+                        onAssetSelect={setSelectedAssetId}
+                    />
+
+                    <CityRecoveryPriorities
+                        priorities={city.recovery_priorities || []}
                         onAssetSelect={setSelectedAssetId}
                     />
 

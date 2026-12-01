@@ -174,6 +174,22 @@ async def get_recovery_records(
 
     return city.get_recovery_records()
 
+
+@router.get("/recovery-priorities")
+async def get_recovery_priorities(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_recovery_priorities()
+
+
+@router.get("/recovery-plan")
+async def get_recovery_plan(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_recovery_plan()
+
 class CityTelemetryRequest(BaseModel):
 
     asset_id: str
@@ -273,3 +289,31 @@ async def get_simulated_city_status(
     result["execution_mode"] = "SIMULATION"
 
     return result
+
+
+@router.get("/simulation/recovery-priorities")
+async def get_simulated_recovery_priorities(
+    analyst: dict = Depends(require_analyst)
+):
+
+    if os.getenv("SIMULATION_ENABLED", "false").lower() != "true":
+        raise HTTPException(
+            status_code=403,
+            detail="Simulation disabled"
+        )
+
+    return simulation_city.get_recovery_priorities()
+
+
+@router.get("/simulation/recovery-plan")
+async def get_simulated_recovery_plan(
+    analyst: dict = Depends(require_analyst)
+):
+
+    if os.getenv("SIMULATION_ENABLED", "false").lower() != "true":
+        raise HTTPException(
+            status_code=403,
+            detail="Simulation disabled"
+        )
+
+    return simulation_city.get_recovery_plan()
