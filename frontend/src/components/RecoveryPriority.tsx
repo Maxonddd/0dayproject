@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Lock, X } from "lucide-react";
 
-import { containAsset, recoverAsset } from "../app/actions";
-import type { ActionResult, RecoveryChecks } from "../app/actions";
+import { containAsset, getExecutionPlan, recoverAsset } from "../app/actions";
+import type { ActionResult, ExecutionStep, RecoveryChecks } from "../app/actions";
 import type { QueueItem } from "../recovery/recoveryModel";
 
+import RecoveryExecution from "./RecoveryExecution";
 import { Badge, Empty } from "./ui";
 import { STAGE_STYLE } from "../app/incidents";
 
@@ -26,6 +27,7 @@ export default function RecoveryPriority({ items, onResult, highlight, limit }: 
 }) {
     const [busy, setBusy] = useState<string | null>(null);
     const [recovering, setRecovering] = useState<QueueItem | null>(null);
+    const [outcome, setOutcome] = useState<ActionResult | null>(null);
 
     if (!items.length) return <Empty text="All city services are healthy. Nothing to recover." />;
 
@@ -42,7 +44,8 @@ export default function RecoveryPriority({ items, onResult, highlight, limit }: 
         const result = await recoverAsset(item.asset.asset_id, item.asset.name, checks);
         onResult(result);
         setBusy(null);
-        setRecovering(null);
+        if (result.execution?.length) setOutcome(result);
+        else setRecovering(null);
     }
 
     return (
@@ -110,8 +113,8 @@ export default function RecoveryPriority({ items, onResult, highlight, limit }: 
             </div>
 
             {recovering && (
-                <RecoveryDialog item={recovering} busy={busy !== null}
-                    onCancel={() => setRecovering(null)}
+                <RecoveryDialog item={recovering} busy={busy !== null} outcome={outcome}
+                    onCancel={() => { setRecovering(null); setOutcome(null); }}
                     onConfirm={checks => recover(recovering, checks)} />
             )}
         </>
@@ -119,9 +122,10 @@ export default function RecoveryPriority({ items, onResult, highlight, limit }: 
 }
 
 
-function RecoveryDialog({ item, busy, onCancel, onConfirm }: {
+function RecoveryDialog({ item, busy, outcome, onCancel, onConfirm }: {
     item: QueueItem;
     busy: boolean;
+    outcome: ActionResult | null;
     onCancel: () => void;
     onConfirm: (checks: RecoveryChecks) => void;
 }) {
@@ -129,10 +133,21 @@ function RecoveryDialog({ item, busy, onCancel, onConfirm }: {
         threat_removed: false, integrity_verified: false, health_check_passed: false, approved: false,
     });
     const all = Object.values(checks).every(Boolean);
+    const [plan, setPlan] = useState<ExecutionStep[]>([]);
+    const assetId = item.asset.asset_id;
+
+    useEffect(() => {
+        let active = true;
+        getExecutionPlan(assetId).then(steps => { if (active) setPlan(steps); });
+        return () => { active = false; };
+    }, [assetId]);
+
+    const steps = outcome?.execution ?? plan;
+    const finished = outcome !== null;
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/50 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-md rounded-2xl bg-card p-6 shadow-2xl">
+            <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-card p-6 shadow-2xl">
                 <div className="mb-3 flex items-center justify-between">
                     <h3 className="text-lg font-bold text-ink">Verified recovery</h3>
                     <button onClick={onCancel} className="text-slate-400 hover:text-ink"><X size={18} /></button>
@@ -141,7 +156,8 @@ function RecoveryDialog({ item, busy, onCancel, onConfirm }: {
                     Restore <span className="font-semibold text-ink">{item.asset.name}</span> ({item.asset.asset_id}) to normal operation.
                     All checks are required.
                 </p>
-                <div className="space-y-2">
+                {!finished && <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">1. Verify</p>}
+                {!finished && <div className="space-y-2">
                     {CHECKS.map(c => (
                         <label key={c.key} className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 p-3 hover:bg-slate-50">
                             <input type="checkbox" checked={checks[c.key]}
@@ -150,13 +166,30 @@ function RecoveryDialog({ item, busy, onCancel, onConfirm }: {
                             <span className="text-sm text-slate-700">{c.label}</span>
                         </label>
                     ))}
-                </div>
+                </div>}
+                {steps.length > 0 && (
+                    <>
+                        <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                            {finished ? "Recovery execution" : "2. Recovery execution (runs in this order)"}
+                        </p>
+                        <RecoveryExecution steps={steps} running={busy} />
+                    </>
+                )}
+                {outcome && (
+                    <p className={`mt-4 rounded-xl px-3 py-2 text-sm ${outcome.ok ? "bg-green-50 text-healthy" : "bg-red-50 text-critical"}`}>{outcome.text}</p>
+                )}
                 <div className="mt-5 flex justify-end gap-2">
-                    <button onClick={onCancel} className="rounded-lg border border-slate-200 px-4 py-2 text-sm hover:bg-slate-50">Cancel</button>
-                    <button disabled={!all || busy} onClick={() => onConfirm(checks)}
-                        className="rounded-lg bg-recovery px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
-                        {busy ? "Restoring..." : "Restore service"}
-                    </button>
+                    {finished ? (
+                        <button onClick={onCancel} className="rounded-lg bg-recovery px-4 py-2 text-sm font-semibold text-white">Close</button>
+                    ) : (
+                        <>
+                            <button onClick={onCancel} className="rounded-lg border border-slate-200 px-4 py-2 text-sm hover:bg-slate-50">Cancel</button>
+                            <button disabled={!all || busy} onClick={() => onConfirm(checks)}
+                                className="rounded-lg bg-recovery px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+                                {busy ? "Executing recovery..." : "Execute recovery"}
+                            </button>
+                        </>
+                    )}
                 </div>
             </div>
         </div>

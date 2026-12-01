@@ -157,14 +157,20 @@ def run(url, user, password, sim_key):
         r = s.post(f"{url}/city/simulation/assets/{q['asset_id']}/recover", json=checks, timeout=5)
         data = r.json() if r.ok else {}
         if data.get("recovered"):
-            step(f"recover {q['asset_id']}", True,
-                 f"{data['continuity_before']['continuity_score']}% -> {data['continuity_after']['continuity_score']}%")
+            done = [e["key"] for e in data.get("execution", []) if e["status"] == "done"]
+            open_steps = [e["key"] for e in data.get("execution", []) if e["status"] == "pending"]
+            step(f"recover {q['asset_id']}", not open_steps and "update_status" in done,
+                 f"{data['continuity_before']['continuity_score']}% -> {data['continuity_after']['continuity_score']}%"
+                 f" | executed: {', '.join(done)}")
         else:
             # Not recoverable (e.g. still at risk but online): clear it via a normal-activity reading
             requests.post(url + "/city/simulation/telemetry", headers={"X-Simulation-Key": sim_key},
                           json={"asset_id": q["asset_id"], "telemetry": {"packet_rate": 100}}, timeout=5)
             step(f"recover {q['asset_id']}", False, data.get("reason", r.text))
             break
+
+    plan = s.get(url + "/city/simulation/recovery-plan", timeout=5)
+    step("recovery plan endpoint", plan.ok, f"{len(plan.json().get('steps', []))} steps left" if plan.ok else plan.text)
 
     print("\n6. Health & success metrics")
     health = s.get(url + "/integration/health", timeout=5).json()

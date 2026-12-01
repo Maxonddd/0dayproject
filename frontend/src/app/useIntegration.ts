@@ -31,7 +31,7 @@ export interface HealthRow {
     notes: string;
 }
 
-// Polls several /api/integration/* endpoints together every 2 s.
+// Polls several endpoints together every 2 s. Bare paths are under /api/integration/.
 export function useIntegration<T extends unknown[]>(paths: string[]): { data: T | null; error: string } {
     const [data, setData] = useState<T | null>(null);
     const [error, setError] = useState("");
@@ -42,7 +42,7 @@ export function useIntegration<T extends unknown[]>(paths: string[]): { data: T 
         let timer: ReturnType<typeof setTimeout>;
         async function load() {
             try {
-                const responses = await Promise.all(key.split("|").map(p => authFetch(`/api/integration/${p}`)));
+                const responses = await Promise.all(key.split("|").map(p => authFetch(p.startsWith("/") ? p : `/api/integration/${p}`)));
                 if (responses.some(r => !r.ok)) throw new Error("Integration API unavailable");
                 const json = await Promise.all(responses.map(r => r.json()));
                 if (active) {
