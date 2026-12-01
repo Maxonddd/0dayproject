@@ -114,7 +114,8 @@ class CityRecoveryEngine:
         recovery_required = (
             asset.isolated or
             asset.operational_status == "OFFLINE" or
-            asset.operational_status == "BACKUP_MODE"
+            asset.operational_status == "BACKUP_MODE" or
+            asset.security_status not in ("NORMAL", "RECOVERED")
         )
 
         if not recovery_required:

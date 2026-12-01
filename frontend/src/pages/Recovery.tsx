@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Clock, ListChecks, RotateCcw, ShieldCheck, Timer, Wrench } from "lucide-react";
+import { Clock, ListChecks, PlayCircle, RotateCcw, ShieldCheck, Timer, Wrench } from "lucide-react";
 
 import { resetSimulation } from "../app/actions";
 import { useCityData } from "../app/cityData";
 import { cityState, percentColor, SEVERITY_BADGE, STAGE_STYLE } from "../app/incidents";
+import ExecutionDialog from "../components/ExecutionDialog";
 import IncidentTimeline from "../components/IncidentTimeline";
 import RecoveryPriority from "../components/RecoveryPriority";
 import { Badge, Card, CityStateBanner, Empty, Notice, PageTitle, ProgressBar } from "../components/ui";
@@ -25,6 +26,7 @@ export default function Recovery() {
     const { city, incidents, backendOrder, refresh } = useCityData();
     const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
     const [busy, setBusy] = useState(false);
+    const [runPlan, setRunPlan] = useState(false);
 
     const queue = useMemo(() => {
         if (!city) return [];
@@ -51,12 +53,18 @@ export default function Recovery() {
     return (
         <>
             <PageTitle title="Recovery Queue" subtitle="Contain, restore and verify city services in priority order"
-                right={
+                right={<div className="flex gap-2">
+                    <button onClick={() => setRunPlan(true)} disabled={!queue.some(q => !q.blockedBy.length)}
+                        className="flex items-center gap-2 rounded-lg bg-recovery px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">
+                        <PlayCircle size={15} /> Execute plan
+                    </button>
                     <button onClick={reset} disabled={busy}
                         className="flex items-center gap-2 rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40">
                         <RotateCcw size={15} /> Reset demo
                     </button>
-                } />
+                </div>} />
+            {runPlan && <ExecutionDialog onClose={() => setRunPlan(false)} onDone={refresh}
+                target={{ assetId: null, label: "the whole recovery plan", order: queue.map(q => ({ asset_id: q.asset.asset_id, name: q.asset.name })) }} />}
             <CityStateBanner {...state} continuity={city.continuity.continuity_score} />
             <Notice notice={notice} onClose={() => setNotice(null)} />
 
