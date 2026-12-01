@@ -1,8 +1,7 @@
 import UserInvestigation from './components/UserInvestigation'
 import SecurityAnalytics from './components/SecurityAnalytics'
 import EmployeeWorkspace from './components/EmployeeWorkspace'
-import CityDashboard from './components/CityDashboard'
-import RecoveryDashboard from './components/RecoveryDashboard'
+import AnalystShell from './app/AnalystShell'
 import Login from './components/Login'
 
 import { useState, useEffect } from 'react'
@@ -69,8 +68,6 @@ function App() {
 
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
-  const [dashboard, setDashboard] =
-    useState<'soc' | 'city' | 'recovery'>('city')
 
   useEffect(() => {
 
@@ -275,85 +272,12 @@ function App() {
 
 
   return (
-
-    <div className="min-h-screen bg-[#090e19] text-white">
-
-        <nav className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 bg-[#111827] px-8 py-4">
-
-            <div className="flex flex-wrap items-center gap-3">
-
-                <button
-                    onClick={() => setDashboard('soc')}
-                    className={`rounded-lg px-5 py-3 font-semibold transition ${
-                        dashboard === 'soc'
-                            ? 'bg-cyan-500/15 border border-cyan-500 text-cyan-400'
-                            : 'border border-slate-700 text-slate-400 hover:bg-slate-800'
-                    }`}
-                >
-                    SOC Dashboard
-                </button>
-
-                <button
-                    onClick={() => setDashboard('city')}
-                    className={`rounded-lg px-5 py-3 font-semibold transition ${
-                        dashboard === 'city'
-                            ? 'bg-cyan-500/15 border border-cyan-500 text-cyan-400'
-                            : 'border border-slate-700 text-slate-400 hover:bg-slate-800'
-                    }`}
-                >
-                    Smart City Command Center
-                </button>
-
-                <button
-                    onClick={() => setDashboard('recovery')}
-                    className={`rounded-lg px-5 py-3 font-semibold transition ${
-                        dashboard === 'recovery'
-                            ? 'bg-emerald-500/15 border border-emerald-500 text-emerald-400'
-                            : 'border border-slate-700 text-slate-400 hover:bg-slate-800'
-                    }`}
-                >
-                    Recovery Center
-                </button>
-
-            </div>
-
-            <div className="flex items-center gap-4">
-
-                <span className="text-sm text-slate-400">
-                    {user.user_id}
-                </span>
-
-                <button
-                    onClick={handleLogout}
-                    className="flex items-center gap-2 rounded-lg border border-slate-700 px-4 py-2 hover:border-red-500 hover:text-red-400 transition"
-                >
-                    <LogOut size={18} />
-                    Logout
-                </button>
-
-            </div>
-
-        </nav>
-
-        {dashboard === 'city' ? (
-
-            <CityDashboard />
-
-        ) : dashboard === 'recovery' ? (
-
-            <RecoveryDashboard />
-
-        ) : (
-
-            <SOCDashboard
-                user={user}
-                onLogout={handleLogout}
-            />
-
-        )}
-
-    </div>
-)
+    <AnalystShell
+      userId={user.user_id}
+      onLogout={handleLogout}
+      socView={<SOCDashboard user={user} onLogout={handleLogout} />}
+    />
+  )
 }
 
 

@@ -8,7 +8,9 @@ variable at it; nobody needs to edit another group's code.
     SENTINEL_HEALTH_CHECKER    = "package.module:ClassName"  (recovery, role 2)
 
 When a variable is not set the built-in default below is used, so the system
-always runs. See backend/integration/examples/ for templates and INTEGRATION.md.
+always runs. Exception: the recovery prioritizer defaults to the recovery
+group's DependencyAwarePrioritizer (see DEFAULT_SPECS); set the variable to
+"builtin" to use the built-in one. See backend/integration/examples/ for templates and INTEGRATION.md.
 """
 
 import importlib
@@ -186,6 +188,12 @@ SLOTS = {
     "health_checker": ("SENTINEL_HEALTH_CHECKER", BuiltInHealthChecker),
 }
 
+# Group plug-ins that are on by default (used when the env var is unset).
+# Set the env var to "builtin" to fall back to the built-in class instead.
+DEFAULT_SPECS = {
+    "recovery_prioritizer": "backend.recovery_group.recovery_prioritizer:DependencyAwarePrioritizer",
+}
+
 
 def load_class(spec: str):
     module_name, _, class_name = spec.partition(":")
@@ -205,8 +213,8 @@ class PluginRegistry:
         self.plugins.clear()
         self.errors.clear()
         for slot, (env_var, default) in SLOTS.items():
-            spec = os.getenv(env_var, "").strip()
-            if not spec:
+            spec = os.getenv(env_var, "").strip() or DEFAULT_SPECS.get(slot, "")
+            if not spec or spec.lower() == "builtin":
                 self.plugins[slot] = default()
                 continue
             try:

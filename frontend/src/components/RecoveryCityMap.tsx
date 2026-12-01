@@ -8,6 +8,7 @@ import {
     Video
 } from "lucide-react";
 
+import { useTheme } from "../app/theme";
 import { ASSET_PLACES as PLACES, isAvailable, stageOf } from "../recovery/recoveryModel";
 import type { CityAsset, RecoveryStage } from "../recovery/recoveryModel";
 
@@ -23,11 +24,11 @@ const ICONS: Record<string, typeof Server> = {
 };
 
 const STAGE_COLOR: Record<RecoveryStage, { fill: string; label: string }> = {
-    HEALTHY: { fill: "#10b981", label: "Healthy" },
-    RECOVERED: { fill: "#34d399", label: "Recovered" },
-    AT_RISK: { fill: "#f59e0b", label: "Under attack" },
-    OUTAGE: { fill: "#ef4444", label: "Service down" },
-    CONTAINED: { fill: "#38bdf8", label: "Contained / on backup" },
+    HEALTHY: { fill: "#16A34A", label: "Healthy" },
+    RECOVERED: { fill: "#16A34A", label: "Recovered" },
+    AT_RISK: { fill: "#EA580C", label: "Under attack" },
+    OUTAGE: { fill: "#DC2626", label: "Service down" },
+    CONTAINED: { fill: "#2563EB", label: "Contained / on backup" },
 };
 
 
@@ -41,6 +42,11 @@ export default function RecoveryCityMap({
     onSelect?: (assetId: string) => void;
     selected?: string | null;
 }) {
+    const { theme } = useTheme();
+    const dark = theme === "dark";
+    const m = dark
+        ? { block: "#0d1628", lot: "#111c2e", road: "#1c2a42", river: "#16365c", street: "#4b5d78", node: "#0b1220", label: "#e2e8f0", halo: "#0b1220" }
+        : { block: "#e2e8f0", lot: "#f1f5f9", road: "#ffffff", river: "#bfdbfe", street: "#94a3b8", node: "#ffffff", label: "#172E49", halo: "#f1f5f9" };
     const index = new Map(assets.map(a => [a.asset_id, a]));
 
     const links = assets.flatMap(a =>
@@ -51,12 +57,12 @@ export default function RecoveryCityMap({
 
     return (
         <div>
-            <div className="relative overflow-hidden rounded-lg border border-slate-800 bg-[#070c16]">
+            <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
                 <svg viewBox="0 0 1000 520" className="block h-auto w-full">
                     <defs>
                         <pattern id="blocks" width="60" height="60" patternUnits="userSpaceOnUse">
-                            <rect width="60" height="60" fill="#0a1120" />
-                            <rect x="6" y="6" width="48" height="48" rx="4" fill="#0d1628" />
+                            <rect width="60" height="60" fill={m.block} />
+                            <rect x="6" y="6" width="48" height="48" rx="4" fill={m.lot} />
                         </pattern>
                         <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
                             <feGaussianBlur stdDeviation="6" result="b" />
@@ -66,13 +72,13 @@ export default function RecoveryCityMap({
 
                     {/* City blocks, river, main roads */}
                     <rect width="1000" height="520" fill="url(#blocks)" />
-                    <path d="M -10 485 C 200 450, 380 520, 560 470 S 860 500, 1010 440" stroke="#0e3a5c" strokeWidth="26" fill="none" opacity="0.8" />
-                    <path d="M 0 250 H 1000" stroke="#1a2438" strokeWidth="14" />
-                    <path d="M 500 0 V 520" stroke="#1a2438" strokeWidth="14" />
-                    <path d="M 0 360 L 1000 120" stroke="#162033" strokeWidth="9" />
-                    <path d="M 120 0 V 520" stroke="#162033" strokeWidth="8" />
-                    <text x="20" y="242" fill="#334155" fontSize="12" letterSpacing="2">MAIN ST</text>
-                    <text x="508" y="20" fill="#334155" fontSize="12" letterSpacing="2">HERZL AVE</text>
+                    <path d="M -10 485 C 200 450, 380 520, 560 470 S 860 500, 1010 440" stroke={m.river} strokeWidth="26" fill="none" opacity="0.9" />
+                    <path d="M 0 250 H 1000" stroke={m.road} strokeWidth="14" />
+                    <path d="M 500 0 V 520" stroke={m.road} strokeWidth="14" />
+                    <path d="M 0 360 L 1000 120" stroke={m.road} strokeWidth="9" />
+                    <path d="M 120 0 V 520" stroke={m.road} strokeWidth="8" />
+                    <text x="20" y="242" fill={m.street} fontSize="12" letterSpacing="2">MAIN ST</text>
+                    <text x="508" y="20" fill={m.street} fontSize="12" letterSpacing="2">HERZL AVE</text>
 
                     {/* Network links (dependencies) */}
                     {links.map(l => {
@@ -82,8 +88,8 @@ export default function RecoveryCityMap({
                             <line
                                 key={l.from + l.to}
                                 x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                                stroke={l.up ? "#22d3ee" : "#ef4444"}
-                                strokeOpacity={l.up ? 0.35 : 0.7}
+                                stroke={l.up ? "#2563EB" : "#DC2626"}
+                                strokeOpacity={l.up ? 0.4 : 0.75}
                                 strokeWidth={2}
                                 strokeDasharray="6 6"
                                 className={l.up ? "map-flow" : ""}
@@ -116,16 +122,16 @@ export default function RecoveryCityMap({
                                     <circle r={r} fill="none" stroke={color} strokeWidth="3" className="map-ping" />
                                 )}
                                 <circle r={r + 6} fill={color} opacity="0.15" filter="url(#glow)" />
-                                <circle r={r} fill="#0b1220" stroke={color} strokeWidth={isSel ? 5 : 3} />
+                                <circle r={r} fill={m.node} stroke={color} strokeWidth={isSel ? 5 : 3} />
                                 <Icon x={-11} y={-11} width={22} height={22} color={color} />
                                 {asset.backup_active && (
                                     <g transform={`translate(${r - 4} ${-r + 4})`}>
-                                        <circle r="9" fill="#0369a1" />
+                                        <circle r="9" fill="#2563EB" />
                                         <text y="4" textAnchor="middle" fontSize="11" fontWeight="700" fill="white">B</text>
                                     </g>
                                 )}
-                                <text y={r + 18} textAnchor="middle" fontSize="13" fontWeight="600" fill="#e2e8f0">{asset.name}</text>
-                                <text y={r + 33} textAnchor="middle" fontSize="11" fill={color}>
+                                <text y={r + 18} textAnchor="middle" fontSize="13" fontWeight="700" stroke={m.halo} strokeWidth="4" paintOrder="stroke" fill={m.label}>{asset.name}</text>
+                                <text y={r + 33} textAnchor="middle" fontSize="11" fontWeight="600" fill={color} stroke={m.halo} strokeWidth="3" paintOrder="stroke">
                                     {STAGE_COLOR[stage].label}{asset.risk_score ? ` · risk ${asset.risk_score}` : ""}
                                 </text>
                             </g>
@@ -134,7 +140,7 @@ export default function RecoveryCityMap({
                 </svg>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-400">
+            <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
                 {(["HEALTHY", "AT_RISK", "OUTAGE", "CONTAINED", "RECOVERED"] as RecoveryStage[]).map(s => (
                     <span key={s} className="flex items-center gap-1.5">
                         <span className="h-2.5 w-2.5 rounded-full" style={{ background: STAGE_COLOR[s].fill }} />
@@ -142,10 +148,10 @@ export default function RecoveryCityMap({
                     </span>
                 ))}
                 <span className="flex items-center gap-1.5">
-                    <span className="inline-block w-5 border-t-2 border-dashed border-cyan-400/60" /> network link
+                    <span className="inline-block w-5 border-t-2 border-dashed border-recovery/60" /> network link
                 </span>
                 <span className="flex items-center gap-1.5">
-                    <span className="inline-block w-5 border-t-2 border-dashed border-red-500" /> broken dependency
+                    <span className="inline-block w-5 border-t-2 border-dashed border-critical" /> broken dependency
                 </span>
             </div>
         </div>
