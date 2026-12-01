@@ -32,6 +32,7 @@ Run (backend must be running with SIMULATION_ENABLED=true):
 
     python simulator/city_log_attack.py                 # menu
     python simulator/city_log_attack.py --scenario full --speed 2
+    python simulator/city_log_attack.py --scenario domino     # 5-step demo story
     python simulator/city_log_attack.py --scenario baseline
     python simulator/city_log_attack.py --scenario fault
 
@@ -301,6 +302,55 @@ def start_portal(book, port):
 
 
 # ----------------------------------------------------------------------
+# REAL service: junction camera web interface (CAM-002, cam-jct-12)
+# ----------------------------------------------------------------------
+
+CAMERA_USERS = {"admin": "admin"}   # factory default never changed
+
+
+class CameraHandler(BaseHTTPRequestHandler):
+
+    server_version = "Boa/0.94.14rc21"
+    sys_version = ""
+
+    def log_message(self, *args):
+        pass
+
+    def client_ip(self):
+        real = self.client_address[0]
+        xff = self.headers.get("X-Forwarded-For")
+        if real.startswith("127.") and xff:
+            return xff.split(",")[0].strip()
+        return real
+
+    def reply(self, status, body=b""):
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        form = parse_qs(self.rfile.read(length).decode("utf-8", "ignore")) if length else {}
+        user = form.get("user", [""])[0]
+        pw = form.get("pass", [""])[0]
+        ok = CAMERA_USERS.get(user) == pw
+        self.server.book.write(
+            "cam-jct-12", "httpd",
+            f"web login user={user} src={self.client_ip()} result={'ok' if ok else 'fail'} "
+            f"uri=/cgi-bin/login.cgi", pri=134)
+        self.reply(200 if ok else 401, b"OK" if ok else b"Unauthorized")
+
+
+def start_camera(book):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), CameraHandler)
+    server.book = book
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+# ----------------------------------------------------------------------
 # simulated city devices: normal background noise
 # ----------------------------------------------------------------------
 
@@ -313,6 +363,7 @@ class CityNoise(threading.Thread):
         self.speed = speed
         self.stop = stop
         self.sensor_ok = True
+        self.junction_dark = False   # set when the substation feeding it is cut
         self.http = requests.Session()
 
     def fw(self, src, dst, dpt, proto="TCP", action="ACCEPT", host="muni-core-01"):
@@ -342,15 +393,15 @@ class CityNoise(threading.Thread):
         if r < 0.22:
             self.citizen_request()
         elif r < 0.32:
-            cam = random.choice(CAMERAS)
+            cam = random.choice(CAMERAS[1:] if self.junction_dark else CAMERAS)
             b.write("cctv-vms-01", "vmsd",
                     f"stream ok camera={cam} fps={random.choice([25, 25, 24, 30])} "
                     f"bitrate={random.randint(3800, 4300)}kbps viewers={random.randint(0, 3)}")
-        elif r < 0.40:
+        elif r < 0.40 and not self.junction_dark:
             b.write("jct-ctrl-12", "tscd",
                     f"cycle complete plan=3 cycle=90s phases=8 "
                     f"occupancy={random.randint(18, 46)}% ped_calls={random.randint(0, 4)}")
-        elif r < 0.45:
+        elif r < 0.45 and not self.junction_dark:
             b.write("jct-ctrl-12", "tscd",
                     f"NTCIP GET src={TRF_CENTER_IP} community=atms-ro "
                     f"oid=1.3.6.1.4.1.1206.4.2.1.1.4.1.4.{random.randint(1, 8)}")
@@ -424,6 +475,7 @@ class Scenario:
         self.stop = threading.Event()
         self.book = LogBook(show_lines=not args.quiet)
         self.portal, self.portal_url = start_portal(self.book, args.portal_port)
+        self.camera, self.camera_url = start_camera(self.book)
         self.forwarder = Forwarder(self.book, self.api, key, self.speed)
         self.noise = CityNoise(self.book, self.portal_url, self.speed, self.stop)
         self.attacker = requests.Session()
@@ -484,6 +536,7 @@ class Scenario:
         self.forwarder.stop.set()
         self.forwarder.join(timeout=10)
         self.portal.shutdown()
+        self.camera.shutdown()
         dets = self.forwarder.detections
         out("")
         out("=" * 72, "green")
@@ -725,6 +778,118 @@ class Scenario:
         finally:
             self.finish()
 
+    # ---- "domino": the city falls in five steps (short demo story) -------
+
+    def narrate(self, n, title, line):
+        out("")
+        out("#" * 72, "magenta")
+        out(f"  STEP {n}/5  {title}", "magenta")
+        out(f"  {line}", "magenta")
+        out("#" * 72, "magenta")
+
+    def run_domino(self):
+        self.start()
+        b = self.book
+        try:
+            self.info("The city is running normally. SentinelFlow is reading its raw logs.")
+            self.wait(8)
+
+            # 1. the camera: front door left open
+            self.narrate(1, "THE CAMERA (front door)",
+                         f"Attacker {ATTACKER_IP} logs in to the Main St junction camera with admin/admin")
+            cam = requests.Session()
+            cam.headers.update({"X-Forwarded-For": ATTACKER_IP, "User-Agent": "Mozilla/5.0"})
+            for pw in ("12345", "123456", "admin"):
+                try:
+                    cam.post(f"{self.camera_url}/cgi-bin/login.cgi",
+                             data={"user": "admin", "pass": pw}, timeout=3)
+                except requests.RequestException:
+                    pass
+                self.wait(1.2)
+            out(f"  real HTTP login to the camera web UI ({self.camera_url}): admin/admin accepted",
+                "yellow")
+            self.wait(7)
+
+            # 2. the network: from the camera to the heart of the city
+            self.narrate(2, "THE NETWORK (the corridor)",
+                         "From the camera he reaches the municipal core server")
+            self.noise.fw("10.40.1.12", CORE_IP, 22, host="fw-core-01")
+            self.wait(0.8)
+            b.write("muni-core-01", "sshd",
+                    "Failed password for root from 10.40.1.12 port 40112 ssh2")
+            self.wait(1.2)
+            b.write("muni-core-01", "sshd",
+                    "Accepted password for svc_backup from 10.40.1.12 port 40118 ssh2")
+            self.wait(8)
+
+            # 3. traffic lights: chaos
+            self.narrate(3, "THE TRAFFIC LIGHTS (chaos)",
+                         "Green in every direction at the Main St / Herzl junction")
+            b.write("muni-core-01", "audit",
+                    f'type=EXECVE msg=audit({time.time():.3f}:4101): uid=svc_backup exe=/usr/bin/snmpset '
+                    f'cmd="snmpset -v2c -c private 10.30.1.12 1.3.6.1.4.1.1206.4.2.1.1.2.1.7 i 1"',
+                    pid=False, pri=85)
+            self.wait(0.8)
+            for ph in (2, 4, 6, 8):
+                b.write("jct-ctrl-12", "tscd",
+                        f"NTCIP SET src={CORE_IP} community=private "
+                        f"oid=1.3.6.1.4.1.1206.4.2.1.1.2.1.7.{ph} value=1 (phase {ph} green)")
+                self.wait(0.4)
+            b.write("jct-ctrl-12", "tscd",
+                    "MMU conflict detected: conflicting greens phases 2+4+6+8 -> FAULT, "
+                    "intersection switched to all-red flash")
+            out("  the junction's safety monitor caught the all-green and switched to flashing red",
+                "yellow")
+            self.wait(8)
+
+            # 4. power: darkness, one attack drags the next
+            self.narrate(4, "THE POWER (darkness)",
+                         "He opens a breaker at the west district substation: the junction goes dark")
+            b.write("muni-core-01", "audit",
+                    f'type=EXECVE msg=audit({time.time():.3f}:4188): uid=svc_backup '
+                    f'exe=/usr/local/bin/iec104-client cmd="iec104-client 10.70.0.10 --ioa 4012 --open"',
+                    pid=False, pri=85)
+            self.wait(0.8)
+            b.write("sub-west-03", "iec104",
+                    f"command type=C_SC_NA_1 cot=act ioa=4012 object=CB-12 value=OPEN src={CORE_IP}")
+            self.wait(0.6)
+            b.write("sub-west-03", "rtu",
+                    "breaker CB-12 state=OPEN feeder=F3 de-energized load=0.0MW (was 6.4MW)")
+            self.wait(1.0)
+            self.noise.junction_dark = True
+            b.write("jct-ctrl-12", "tscd", "mains power lost, running on UPS (4 min)")
+            self.wait(1.0)
+            b.write("cctv-vms-01", "vmsd",
+                    "stream lost camera=CAM-JCT-12 reason=no_response rtsp_session=0x1f00a2c4")
+            self.wait(1.0)
+            b.write("jct-ctrl-12", "tscd", "UPS battery exhausted, controller shutting down")
+            out("  signals and camera at the junction depend on this substation: they go dark too",
+                "yellow")
+            self.wait(7)
+
+            # 5. water: now it endangers lives
+            self.narrate(5, "THE WATER (danger to residents)",
+                         "He changes the chlorine level at the water treatment plant")
+            b.write("muni-core-01", "audit",
+                    f'type=EXECVE msg=audit({time.time():.3f}:4230): uid=svc_backup exe=/usr/bin/mbpoll '
+                    f'cmd="mbpoll -t 4 -r 21 10.60.0.10 980"', pid=False, pri=85)
+            self.wait(0.8)
+            b.write("scada-wtr-01", "modbusd",
+                    f"fc=06 write single register unit=1 addr=40021 value=980 src={CORE_IP}")
+            self.wait(1.0)
+            b.write("scada-wtr-01", "plc",
+                    "setpoint change tag=chlorine_dose old=1.20 new=9.80 max=4.00 unit=mg/L")
+            self.wait(8)
+
+            out("")
+            out("  One attacker, one entry point (a camera), five city systems.", "cyan")
+            out("  Open Recovery > Incident Story: one incident, the attack path, what to isolate,", "cyan")
+            out("  and the restore order (power first, everything depends on it).", "cyan")
+        except KeyboardInterrupt:
+            out("Stopped by user", "yellow")
+        finally:
+            self.finish()
+
     def run_fault(self):
         self.start()
         try:
@@ -756,7 +921,7 @@ def load_key():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--scenario", choices=["full", "baseline", "fault"],
+    parser.add_argument("--scenario", choices=["full", "domino", "baseline", "fault"],
                         help="run without the menu")
     parser.add_argument("--speed", type=float, default=1.0,
                         help="time multiplier: 1 = about 3.5 minutes, 2 = twice as fast")
@@ -776,14 +941,15 @@ def main():
     if not choice:
         out("\n=== SENTINELFLOW LOG-DRIVEN CITY ATTACK ===", "bold")
         out("1. Full multi-stage attack (with normal noise and one real fault)")
-        out("2. Normal city activity only (60s, should stay quiet)")
-        out("3. Genuine fault only (sensor battery dies, not an attack)")
-        out("4. Exit")
+        out("2. Domino: the city falls in 5 steps (camera, server, lights, power, water) ~1.5 min")
+        out("3. Normal city activity only (60s, should stay quiet)")
+        out("4. Genuine fault only (sensor battery dies, not an attack)")
+        out("5. Exit")
         picked = input("\nSelect scenario: ").strip()
-        choice = {"1": "full", "2": "baseline", "3": "fault"}.get(picked)
+        choice = {"1": "full", "2": "domino", "3": "baseline", "4": "fault"}.get(picked)
         if not choice:
             return
-        sp = input(f"Speed [1 = real time ~3.5 min, 2, 4] (Enter = {args.speed:g}): ").strip()
+        sp = input(f"Speed [1 = real time, 2, 4] (Enter = {args.speed:g}): ").strip()
         if sp:
             try:
                 args.speed = float(sp)
@@ -792,6 +958,7 @@ def main():
 
     scenario = Scenario(args, key)
     {"full": scenario.run_full,
+     "domino": scenario.run_domino,
      "baseline": scenario.run_baseline,
      "fault": scenario.run_fault}[choice]()
 

@@ -48,8 +48,9 @@ Menu:
 | Option | What happens |
 |---|---|
 | 1 | Full attack, about 3.5 min at speed 1 (with normal city noise and one real fault) |
-| 2 | 60 s of normal city activity only: should produce **zero** detections |
-| 3 | A genuine fault only (sensor battery dies), not an attack |
+| 2 | **Domino**: the city falls in 5 steps, about 1.5 min (best for the presentation) |
+| 3 | 60 s of normal city activity only: should produce **zero** detections |
+| 4 | A genuine fault only (sensor battery dies), not an attack |
 
 Without the menu:
 
@@ -64,6 +65,24 @@ live with `Get-Content simulator\lab_logs\muni-core-01.log -Wait`.
 
 In the dashboard open **Recovery > Live Logs** to see the raw stream and every
 rule that fired, with the log line that triggered it.
+
+## Domino scenario: "the city falls in five minutes"
+
+`python simulator/city_log_attack.py --scenario domino`
+
+| Step | Story | Raw logs | Rule |
+|---|---|---|---|
+| 1 | The camera (front door): admin/admin on the Main St junction camera | real HTTP logins to a camera web UI the script runs on 127.0.0.1 (2 failures, then admin/admin) | SF-CAM-004 |
+| 2 | The network (corridor): camera to the municipal core server | firewall: camera 10.40.1.12 -> 10.20.0.10:22, sshd login from the camera | SF-LAT-003, SF-LAT-002 |
+| 3 | Traffic lights (chaos): green in every direction | auditd snmpset on the server, NTCIP SET x4, conflict monitor flash | SF-HOST-002, SF-TRF-001, SF-TRF-002 |
+| 4 | Power (darkness): substation breaker opened | IEC-104 breaker OPEN from the server, feeder de-energized, junction controller and camera lose power | SF-PWR-001/002/003, SF-CAM-005 |
+| 5 | Water (danger): chlorine level changed | Modbus write from the server, chlorine setpoint 9.8 mg/L | SF-ICS-001, SF-ICS-002 |
+
+Result: one incident (CAM-002, IT-001, TRF-002, PWR-001, WTR-001). Incident Story
+shows the entry point (the camera), the path 203.0.113.45 -> camera -> server ->
+traffic / power / water, what to isolate and the restore order. The signal
+controller and junction camera depend on the new **PWR-001 West District
+Substation**, so they are blocked until power is back.
 
 ## Attack timeline (speed 1)
 
@@ -106,6 +125,13 @@ Rules live in `backend/city/city_log_pipeline.py`:
 | SF-ICS-002 | Process setpoint above its safe maximum |
 | SF-ICS-003 | HMI watchdog lost the PLC |
 | SF-IOT-001 | Sensor read timeouts / broker keepalive timeouts |
+| SF-CAM-004 | Admin login to a field camera from an internet address |
+| SF-LAT-003 | Field device (camera, sensor, controller) opens an admin session to another system |
+| SF-HOST-002 | Industrial control tool (snmpset, mbpoll, iec104-client...) run on a municipal server |
+| SF-PWR-001 | Breaker command from a host that is not the power SCADA master |
+| SF-PWR-002 | Substation feeder de-energized |
+| SF-PWR-003 | Device lost mains power / UPS exhausted |
+| SF-CAM-005 | A known camera went dark |
 
 ## API
 

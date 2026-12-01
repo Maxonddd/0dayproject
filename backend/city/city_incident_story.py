@@ -47,6 +47,13 @@ RULE_PHASE = {
     "SF-ICS-001": "Impact",
     "SF-ICS-002": "Impact",
     "SF-ICS-003": "Impact",
+    "SF-CAM-004": "Initial access",
+    "SF-LAT-003": "Lateral movement",
+    "SF-HOST-002": "Execution",
+    "SF-PWR-001": "Impact",
+    "SF-PWR-002": "Impact",
+    "SF-PWR-003": "Impact",
+    "SF-CAM-005": "Impact",
     "SF-IOT-001": "Fault",
     "SF-IOT-002": "Fault",
 }
@@ -84,6 +91,13 @@ RESTORE_NOTES = {
     "SF-ICS-002": "Bring the chlorine setpoint back to the safe range and verify with a manual sample",
     "SF-ICS-003": "Confirm the HMI watchdog sees the PLC again",
     "SF-IOT-001": "Replace or recharge the sensor, then confirm readings",
+    "SF-CAM-004": "Change the camera's default admin password and update its firmware",
+    "SF-LAT-003": "Block camera-to-server traffic at the firewall (camera VLAN)",
+    "SF-HOST-002": "Remove the control tools and the attacker's account from the server",
+    "SF-PWR-001": "Lock the RTU to the SCADA master only, then close the breaker from the control room",
+    "SF-PWR-002": "Re-energize the feeder in steps after a field check",
+    "SF-PWR-003": "Confirm power is back before restarting the device",
+    "SF-CAM-005": "Confirm the camera stream is back after power returns",
 }
 
 QUOTED_USER = re.compile(r"'([^']+)'")
@@ -191,7 +205,7 @@ def build_story(engine, incident, queue, first_seen_ip=None):
         "entry_technique": entry["title"] if entry else None,
         "accounts_used": sorted({
             u for e in events
-            if e["rule"] in ("SF-AUTH-002", "SF-LAT-002") for u in QUOTED_USER.findall(e["title"])
+            if e["rule"] in ("SF-AUTH-002", "SF-LAT-002", "SF-CAM-004") for u in QUOTED_USER.findall(e["title"])
         }),
     }
 

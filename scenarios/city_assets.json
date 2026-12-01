@@ -23,7 +23,8 @@
     "asset_type": "TRAFFIC",
     "criticality": 5,
     "dependencies": [
-      "TRF-001"
+      "TRF-001",
+      "PWR-001"
     ],
     "backup_available": true
   },
@@ -43,7 +44,8 @@
     "asset_type": "CCTV",
     "criticality": 3,
     "dependencies": [
-      "CAM-001"
+      "CAM-001",
+      "PWR-001"
     ],
     "backup_available": false
   },
@@ -75,6 +77,14 @@
     "dependencies": [
       "IT-001"
     ],
+    "backup_available": true
+  },
+  {
+    "asset_id": "PWR-001",
+    "name": "West District Substation",
+    "asset_type": "POWER",
+    "criticality": 5,
+    "dependencies": [],
     "backup_available": true
   }
 ]

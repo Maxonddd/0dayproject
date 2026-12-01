@@ -36,6 +36,7 @@ HOSTS = {
     "iot-gw-01": "IOT-001",
     "env-sensor-07": "IOT-002",
     "scada-wtr-01": "WTR-001",
+    "sub-west-03": "PWR-001",
 }
 
 IPS = {
@@ -47,13 +48,22 @@ IPS = {
     "10.50.0.10": "IOT-001",
     "10.50.1.7": "IOT-002",
     "10.60.0.10": "WTR-001",
+    "10.70.0.10": "PWR-001",
 }
+
+# Field devices: cameras, sensors and signal controllers never start
+# connections to servers or admin services.
+FIELD_DEVICES = {"10.40.1.12", "10.50.1.7", "10.30.1.12"}
+
+# Camera names used by the video management system
+CAMERA_ASSETS = {"CAM-JCT-12": "CAM-002"}
 
 # Hosts that are allowed to administer other systems
 JUMP_HOSTS = {"10.20.0.5"}           # IT admin jump host
 TRAFFIC_MANAGERS = {"10.30.0.10", "10.30.0.20"}  # ATMS servers (NTCIP SET)
 VMS_OPERATORS = {"10.40.0.20"}       # CCTV operator console
 MODBUS_MASTERS = {"10.60.0.20"}      # water HMI
+POWER_MASTERS = {"10.70.0.20"}       # power SCADA master (IEC 60870-5-104)
 BACKUP_SERVERS = {"10.20.0.30"}
 # Vendor update / CDN hosts the city servers are allowed to reach
 ALLOWED_EGRESS = {"151.101.2.132", "140.82.112.4", "13.107.4.50", "91.189.91.82"}
@@ -302,6 +312,12 @@ class CityLogPipeline:
             hits += self._rule_scada(r)
         elif prog in ("mosquitto", "sensord"):
             hits += self._rule_iot(r)
+        elif prog in ("iec104", "rtu"):
+            hits += self._rule_power(r)
+        elif prog in ("httpd", "boa", "lighttpd"):
+            hits += self._rule_camera_web(r)
+
+        hits += self._rule_mains_loss(r)
 
         return hits
 
@@ -473,6 +489,22 @@ class CityLogPipeline:
                     "evidence": r["msg"],
                 })
 
+        # field device (camera, sensor, controller) opening an admin
+        # session to another system: breaks network segmentation
+        if src in FIELD_DEVICES and dpt in ADMIN_PORTS and dst in IPS and action == "ACCEPT":
+            if self._cooldown("SF-LAT-003", src_asset, src, 120):
+                hits.append({
+                    "rule": "SF-LAT-003",
+                    "title": f"Field device {src_asset} ({src}) opened a connection to "
+                             f"{IPS[dst]} ({dst}) port {dpt}: cameras never do this",
+                    "mitre": "T1021 Remote Services",
+                    "asset_id": src_asset,
+                    "event_type": "UNUSUAL_CONNECTION",
+                    "src": src,
+                    "dst": dst,
+                    "evidence": r["msg"],
+                })
+
         # regular outbound connections to one external host (C2 beacon)
         if (
             src_asset and action == "ACCEPT"
@@ -517,6 +549,21 @@ class CityLogPipeline:
             r"(wget|curl)\s+http|/dev/tcp/|nc\s+-e|base64\s+-d|chmod\s+\+x\s+/tmp|useradd|crontab",
             cmd + " " + exe,
         )
+
+        ot_tool = re.search(r"\b(snmpset|mbpoll|modbus-cli|iec104-client|dnp3cmd)\b", cmd + " " + exe)
+        if ot_tool and r["asset_id"] and r["asset_id"].startswith("IT-"):
+            host_ip = next((ip for ip, a in IPS.items() if a == r["asset_id"]), None)
+            if self._cooldown("SF-HOST-002", r["asset_id"], ot_tool.group(1), 60):
+                return [{
+                    "rule": "SF-HOST-002",
+                    "title": f"Industrial control tool '{ot_tool.group(1)}' run on the municipal "
+                             f"server by '{user}' (servers never control city equipment)",
+                    "mitre": "ICS T0807 Command-Line Interface",
+                    "asset_id": r["asset_id"],
+                    "event_type": "MALICIOUS_ACTIVITY",
+                    "src": host_ip,
+                    "evidence": msg,
+                }]
 
         if suspicious_parent and suspicious_cmd:
             if self._cooldown("SF-HOST-001", r["asset_id"], user, 60):
@@ -606,6 +653,18 @@ class CityLogPipeline:
                     "asset_id": r["asset_id"],
                     "event_type": "UNAUTHORIZED_ACCESS",
                     "src": src,
+                    "evidence": msg,
+                })
+
+        cam_asset = CAMERA_ASSETS.get(f.get("camera", ""))
+        if cam_asset and ("stream lost" in low or "no video" in low):
+            if self._cooldown("SF-CAM-005", cam_asset, None, 120):
+                hits.append({
+                    "rule": "SF-CAM-005",
+                    "title": f"Camera {f.get('camera')} went dark ({f.get('reason', 'no video')})",
+                    "mitre": "ICS T0815 Denial of View",
+                    "asset_id": cam_asset,
+                    "event_type": "VIDEO_STREAM_LOST",
                     "evidence": msg,
                 })
 
@@ -719,6 +778,90 @@ class CityLogPipeline:
                 })
 
         return hits
+
+    # --- power substation (IEC 60870-5-104 RTU) ------------------------
+
+    def _rule_power(self, r):
+
+        f = r["kv"]
+        msg = r["msg"]
+        low = msg.lower()
+        hits = []
+        src = f.get("src")
+
+        if f.get("type", "").startswith(("C_SC", "C_DC")) and src and src not in POWER_MASTERS:
+            if self._cooldown("SF-PWR-001", r["asset_id"], src, 120):
+                hits.append({
+                    "rule": "SF-PWR-001",
+                    "title": f"Breaker command {f.get('type')} '{f.get('value', '?')}' to "
+                             f"{f.get('object', 'breaker')} from {src}, not the power SCADA master",
+                    "mitre": "ICS T0855 Unauthorized Command Message",
+                    "asset_id": r["asset_id"],
+                    "event_type": "MALICIOUS_ACTIVITY",
+                    "src": src,
+                    "evidence": msg,
+                })
+
+        if "de-energized" in low or "de-energised" in low:
+            if self._cooldown("SF-PWR-002", r["asset_id"], None, 120):
+                hits.append({
+                    "rule": "SF-PWR-002",
+                    "title": f"Substation feeder {f.get('feeder', '')} de-energized: "
+                             f"neighbourhood without power",
+                    "mitre": "ICS T0813 Denial of Control",
+                    "asset_id": r["asset_id"],
+                    "event_type": "SERVICE_TIMEOUT",
+                    "telemetry": {"service_available": 0.0},
+                    "evidence": msg,
+                })
+
+        return hits
+
+    # --- field camera web interface ------------------------------------
+
+    def _rule_camera_web(self, r):
+
+        f = r["kv"]
+        msg = r["msg"]
+        src = f.get("src")
+        if not src or not r["asset_id"]:
+            return []
+
+        result = f.get("result", "")
+        if result == "fail":
+            self._window(("camfail", r["asset_id"], src), 120)
+            return []
+
+        if result == "ok" and src not in IPS and not src.startswith("10."):
+            fails = len(self.windows.get(("camfail", r["asset_id"], src), ()))
+            if self._cooldown("SF-CAM-004", r["asset_id"], src, 300):
+                return [{
+                    "rule": "SF-CAM-004",
+                    "title": f"Admin login as '{f.get('user', '?')}' to field camera from internet "
+                             f"address {src}" + (f" after {fails} failed tries" if fails else ""),
+                    "mitre": "T1078.001 Default Accounts",
+                    "asset_id": r["asset_id"],
+                    "event_type": "UNAUTHORIZED_ACCESS",
+                    "src": src,
+                    "evidence": msg,
+                }]
+        return []
+
+    # --- any device: mains power lost ----------------------------------
+
+    def _rule_mains_loss(self, r):
+
+        low = r["msg"].lower()
+        if r["asset_id"] and ("mains power lost" in low or "ups battery exhausted" in low):
+            if self._cooldown("SF-PWR-003", r["asset_id"], None, 120):
+                return [{
+                    "rule": "SF-PWR-003",
+                    "title": f"{r['host']} lost mains power and shut down",
+                    "asset_id": r["asset_id"],
+                    "event_type": "SERVICE_TIMEOUT",
+                    "evidence": r["msg"],
+                }]
+        return []
 
     # ------------------------------------------------------------------
     # read side
