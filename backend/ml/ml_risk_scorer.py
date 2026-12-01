@@ -2,9 +2,9 @@
 Risk scorer plug-in backed by the model that sentinel_learning.py trains.
 
     pip install -r requirements-ml.txt
-    python sentinel_learning.py train <labelled.csv>        # -> sentinel_model.joblib
+    python sentinel_learning.py train unified_log_labeled.csv   # -> backend/ml/sentinel_model.joblib (shipped)
     SENTINEL_RISK_SCORER=backend.ml.ml_risk_scorer:MLRiskScorer
-    SENTINEL_ML_MODEL=sentinel_model.joblib                 # optional, this is the default
+    SENTINEL_ML_MODEL=backend/ml/sentinel_model.joblib          # optional, this is the default
 
 Each city event is turned into one row with the same columns as the training
 CSV (Time, Area, System, Sub System, Info Type, Status, Info, Deviation,
@@ -32,31 +32,50 @@ NORMAL_LABELS = {"normal", "benign", "0", "false", "none", "ok", "clean"}
 CONFIDENT = 0.70  # same threshold sentinel_learning.py uses for needs_review
 
 
-def _ip_type(ip):
-    if not ip:
-        return "none"
+# City asset type -> the dataset's System / Sub System / IP Type vocabulary
+DATASET_SYSTEM = {
+    "MUNICIPAL_IT": ("Municipal IT", "Web Portal", "Server"),
+    "TRAFFIC": ("Traffic", "Intersection Controller", "OT Device"),
+    "CCTV": ("IoT", "Camera", "IoT Device"),
+    "IOT": ("IoT", "Environmental Sensor", "IoT Device"),
+    "WATER": ("Water", "Pump Station", "OT Device"),
+    "POWER": ("Electricity", "Substation", "OT Device"),
+    "COMMS": ("Municipal IT", "DNS", "Server"),
+}
+INFO_TYPE = {
+    "UNAUTHORIZED_ACCESS": "Auth",
+    "UNUSUAL_CONNECTION": "Network Flow",
+    "MALICIOUS_ACTIVITY": "Command",
+    "SERVICE_TIMEOUT": "Poll",
+}
+
+
+def _is_external(ip):
     try:
-        return "internal" if ipaddress.ip_address(ip).is_private else "external"
-    except ValueError:
-        return "unknown"
+        return not ipaddress.ip_address(ip).is_private or ip.startswith(("203.0.113.", "198.51.100.", "192.0.2."))
+    except (TypeError, ValueError):
+        return False
 
 
 def event_row(event, asset):
     """One CSV-shaped row for a CityEvent (column names match sentinel_learning.BASE)."""
-    telemetry = " ".join(f"{k}={v}" for k, v in (event.telemetry or {}).items()
-                         if isinstance(v, (int, float)) and not isinstance(v, bool))
+    system, sub, ip_type = DATASET_SYSTEM.get(getattr(asset, "asset_type", ""), ("Municipal IT", "Web Portal", "Server"))
+    ip = event.source_ip or event.destination_ip or ""
+    telemetry = "; ".join(f"{k}={v}" for k, v in (event.telemetry or {}).items()
+                          if isinstance(v, (int, float)) and not isinstance(v, bool))
     deviation = (event.telemetry or {}).get("deviation")
+    status = getattr(asset, "operational_status", "ONLINE") if asset else "ONLINE"
     return {
-        "Time": datetime.now(timezone.utc).isoformat(),
-        "Area": getattr(asset, "asset_id", "")[:3] if asset else "",
-        "System": getattr(asset, "asset_type", "") if asset else "",
-        "Sub System": getattr(asset, "name", "") if asset else "",
-        "Info Type": event.event_type,
-        "Status": getattr(asset, "operational_status", "") if asset else "",
-        "Info": f"{event.details or ''} {telemetry}".strip(),
+        "Time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+        "Area": "Municipal DC" if system == "Municipal IT" else "South-West",
+        "System": system,
+        "Sub System": sub,
+        "Info Type": INFO_TYPE.get(event.event_type, "Telemetry"),
+        "Status": {"ONLINE": "OK", "OFFLINE": "Offline"}.get(status, "Warning"),
+        "Info": "; ".join(x for x in (f"asset={event.asset_id}", telemetry, event.details or "") if x),
         "Deviation": deviation if isinstance(deviation, (int, float)) else float("nan"),
-        "IP Type": _ip_type(event.source_ip),
-        "IP": event.source_ip or "",
+        "IP Type": "External" if _is_external(ip) else ip_type,
+        "IP": ip,
     }
 
 
@@ -65,7 +84,7 @@ class MLRiskScorer(RiskScorer):
     name = "ml:sentinel_learning"
 
     def __init__(self):
-        self.model_path = os.getenv("SENTINEL_ML_MODEL", "sentinel_model.joblib")
+        self.model_path = os.getenv("SENTINEL_ML_MODEL", "backend/ml/sentinel_model.joblib")
         self._model = None
         self._tried = False
 

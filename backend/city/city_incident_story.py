@@ -100,6 +100,40 @@ RESTORE_NOTES = {
     "SF-CAM-005": "Confirm the camera stream is back after power returns",
 }
 
+# Events replayed by simulator/ml_replay.py carry rule MLA-<SCENARIO> (the ML
+# model says attack) or MLF-<SCENARIO> (the ML model says fault / anomaly).
+ML_C2_SCENARIOS = {"iot_botnet", "server_c2_exfil", "low_and_slow_exfil"}
+ML_RESTORE = {
+    "iot_botnet": "Re-flash the infected cameras/sensors, change default passwords, block the C2 domains",
+    "server_c2_exfil": "Rebuild the server from a clean image and keep the C2 address blocked",
+    "low_and_slow_exfil": "Block the exfiltration destination and DNS tunnel, rotate the database credentials",
+    "ransomware_server": "Restore from the offline backup, reset the admin accounts, patch before reconnecting",
+    "ddos_portal": "Keep upstream DDoS filtering on until traffic is back to baseline",
+    "recon_scan": "Block the scanning address at the firewall and review exposed services",
+    "false_data_injection": "Verify sensor readings against a manual measurement before trusting the PLC",
+    "scada_pump_manipulation": "Restore the pump setpoints from the signed configuration, allow writes only from the SCADA master",
+    "substation_breaker_attack": "Lock the RTU to the SCADA master, then close the breaker from the control room",
+    "traffic_light_tamper": "Reload the signed timing plan and block remote configuration from outside",
+    "pipe_burst": "Isolate the burst section, repair, then restore pressure gradually",
+    "power_outage": "Restore power, then bring dependent systems back in order",
+    "heatwave_load": "Shed non-critical load, then return to normal load in steps",
+    "sensor_drift": "Recalibrate the sensor and confirm against a reference reading",
+    "sensor_stuck": "Restart or replace the sensor, then confirm live readings",
+    "sensor_dropout": "Check the field link and the device power, then confirm polling",
+    "firmware_update": "Confirm the firmware version is the approved one",
+    "backup_job": "No action: scheduled backup traffic",
+    "server_maintenance_reboot": "Confirm the services came back after the planned reboot",
+    "traffic_accident": "Coordinate with the police, then return the junction to its normal plan",
+}
+
+
+def _ml(rule):
+    """(is_attack, scenario) for an ML rule, else None."""
+    if rule and rule[:4] in ("MLA-", "MLF-"):
+        return rule.startswith("MLA-"), rule[4:].lower().replace("-", "_")
+    return None
+
+
 QUOTED_USER = re.compile(r"'([^']+)'")
 
 
@@ -130,7 +164,15 @@ def _parse(event):
     m = DETAILS_RE.match(event.get("details") or "")
     rule = m.group("rule") if m else None
     title = (m.group("title") if m else None) or event.get("details") or event["event_type"]
-    phase = RULE_PHASE.get(rule) or TYPE_PHASE.get(event["event_type"], "Impact")
+    ml = _ml(rule)
+    if ml and not ml[0]:
+        phase = "Fault"
+    elif ml and ml[1] in ML_C2_SCENARIOS:
+        phase = "Command and control"
+    elif ml and ml[1] == "recon_scan":
+        phase = "Reconnaissance"
+    else:
+        phase = RULE_PHASE.get(rule) or TYPE_PHASE.get(event["event_type"], "Impact")
     return {
         "time": event["timestamp"],
         "asset_id": event["asset_id"],
@@ -181,12 +223,23 @@ def build_story(engine, incident, queue, first_seen_ip=None):
     if lateral_hops:
         reasons.append(f"Moved between {len({e['asset_id'] for e in lateral_hops}) + 1} city systems")
 
+    ml_events = [(e, _ml(e["rule"])) for e in events if _ml(e["rule"])]
+    ml_reason = None
+    if ml_events:
+        attack_lines = [e for e, (a, _) in ml_events if a]
+        picked = attack_lines or [e for e, _ in ml_events]
+        scenarios = list(dict.fromkeys(_ml(e["rule"])[1].replace("_", " ") for e in picked))
+        ml_reason = (f"ML model: {'attack' if attack_lines else 'technical fault'} "
+                     f"({', '.join(scenarios)}) on {len(picked)} log lines")
+
     is_attack = bool(reasons)
     if not is_attack:
         reasons = [
             "No external address and no attacker techniques",
-            "Looks like equipment failure: " + ", ".join(sorted({e["title"] for e in events}))[:200],
+            "Looks like equipment failure: " + ", ".join(sorted({(_ml(e["rule"])[1].replace("_", " ") if _ml(e["rule"]) else e["title"]) for e in events}))[:200],
         ]
+    if ml_reason:
+        reasons.insert(0, ml_reason)
     confidence = (
         "high" if is_attack and (len(reasons) >= 3) else
         "medium" if is_attack else
@@ -294,7 +347,9 @@ def build_story(engine, incident, queue, first_seen_ip=None):
             "rank": q.rank if q else None,
             "blocked_by": q.blocked_by if q else [],
             "done": asset is not None and asset.security_status == "RECOVERED" and not asset.isolated,
-            "safety": list(dict.fromkeys(RESTORE_NOTES[r] for r in rules if r in RESTORE_NOTES)) or [
+            "safety": list(dict.fromkeys(
+                [RESTORE_NOTES[r] for r in rules if r in RESTORE_NOTES]
+                + [ML_RESTORE[_ml(r)[1]] for r in rules if _ml(r) and _ml(r)[1] in ML_RESTORE])) or [
                 "Verify the threat is removed and the configuration is intact, then run a health check"
             ],
             "steps": [

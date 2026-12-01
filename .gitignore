@@ -31,3 +31,4 @@ simulator/lab_logs/
 .env.*
 !.env.example
 .venv-ml/
+!backend/ml/sentinel_model.joblib
