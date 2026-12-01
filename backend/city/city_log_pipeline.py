@@ -68,6 +68,8 @@ SYSLOG_RE = re.compile(
     r"(?P<msg>.*)$"
 )
 
+IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+
 KV_RE = re.compile(r"(\w+)=(\"[^\"]*\"|\S+)")
 
 NGINX_RE = re.compile(
@@ -124,6 +126,9 @@ class CityLogPipeline:
             self.fired = {}
             # remembered facts (e.g. "this IP brute forced before")
             self.facts = defaultdict(dict)
+            # first time each IP address appeared in any log line
+            # (used to measure time to detect from the first malicious line)
+            self.first_seen_ip = {}
 
     def _check_engine_reset(self):
         # /integration/simulation/reset re-initialises the engine in place
@@ -166,6 +171,10 @@ class CityLogPipeline:
                     continue
 
                 self.stats["lines_received"] += 1
+
+                seen_at = now().isoformat()
+                for ip in IP_RE.findall(raw):
+                    self.first_seen_ip.setdefault(ip, seen_at)
 
                 record = self.parse(raw)
 

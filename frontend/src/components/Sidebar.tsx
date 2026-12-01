@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
     BarChart3,
+    BookOpenText,
     ChevronDown,
     Gauge,
     ListOrdered,
@@ -23,6 +24,7 @@ import type { Route } from "../app/cityData";
 // Recovery group (our group's work): sub-tabs shown under "Recovery".
 const RECOVERY_ITEMS: { route: Route; label: string; icon: typeof Bell; badge?: "open" | "alerts" }[] = [
     { route: { page: "overview" }, label: "Overview", icon: LayoutDashboard },
+    { route: { page: "story" }, label: "Incident Story", icon: BookOpenText },
     { route: { page: "open" }, label: "Open Incidents", icon: FolderOpen, badge: "open" },
     { route: { page: "closed" }, label: "Closed Incidents", icon: FolderCheck },
     { route: { page: "alerts" }, label: "Alerts", icon: Bell, badge: "alerts" },

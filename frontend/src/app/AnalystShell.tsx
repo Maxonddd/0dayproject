@@ -10,6 +10,7 @@ import CityAssets from "../pages/CityAssets";
 import ClosedIncidents from "../pages/ClosedIncidents";
 import IncidentDetails from "../pages/IncidentDetails";
 import LiveLogs from "../pages/LiveLogs";
+import IncidentStory from "../pages/IncidentStory";
 import Monitoring from "../pages/Monitoring";
 import Prioritization from "../pages/prioritization/Prioritization";
 import OpenIncidents from "../pages/OpenIncidents";
@@ -77,6 +78,7 @@ function Shell({ userId, onLogout, socView }: {
         case "monitoring": page = <Monitoring />; break;
         case "prioritization": page = <Prioritization />; break;
         case "logs": page = <LiveLogs />; break;
+        case "story": page = <IncidentStory id={route.id} />; break;
         case "soc": page = socView; break;
         case "classic": page = <CityDashboard />; break;
         default: page = <Overview />;
