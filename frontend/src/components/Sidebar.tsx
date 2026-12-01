@@ -12,6 +12,7 @@ import {
     MonitorSmartphone,
     Network,
     RefreshCw,
+    ScrollText,
     ShieldHalf,
 } from "lucide-react";
 
@@ -25,6 +26,7 @@ const RECOVERY_ITEMS: { route: Route; label: string; icon: typeof Bell; badge?: 
     { route: { page: "open" }, label: "Open Incidents", icon: FolderOpen, badge: "open" },
     { route: { page: "closed" }, label: "Closed Incidents", icon: FolderCheck },
     { route: { page: "alerts" }, label: "Alerts", icon: Bell, badge: "alerts" },
+    { route: { page: "logs" }, label: "Live Logs", icon: ScrollText },
     { route: { page: "assets" }, label: "City Assets", icon: Network },
     { route: { page: "recovery" }, label: "Recovery Queue", icon: ListOrdered },
     { route: { page: "prioritization" }, label: "Prioritization", icon: ListTree },

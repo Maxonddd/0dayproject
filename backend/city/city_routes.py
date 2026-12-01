@@ -471,3 +471,59 @@ async def close_simulated_incident(
     result["execution_mode"] = "SIMULATION"
 
     return result
+
+
+# ==========================================================
+# Raw log ingestion (simulation city only)
+# Devices ship raw syslog lines; backend/city/city_log_pipeline.py
+# parses them and its detection rules decide what becomes an event.
+# Used by simulator/city_log_attack.py.
+# ==========================================================
+
+from backend.city.city_log_pipeline import CityLogPipeline
+
+simulation_logs = CityLogPipeline(simulation_city)
+
+
+class LogBatchRequest(BaseModel):
+
+    lines: list[str] = Field(default_factory=list, max_length=2000)
+
+
+@router.post("/simulation/logs")
+async def ingest_simulated_logs(
+    request: LogBatchRequest,
+    simulation: bool = Depends(require_simulation)
+):
+
+    result = simulation_logs.ingest(request.lines)
+
+    result["execution_mode"] = "SIMULATION"
+
+    return result
+
+
+@router.post("/simulation/logs/reset")
+async def reset_simulated_city_for_logs(
+    simulation: bool = Depends(require_simulation)
+):
+    # Start a log scenario from a clean, healthy simulated city.
+
+    from backend.integration.plugins import apply_plugins
+
+    simulation_city.__init__()
+    apply_plugins(simulation_city)
+    simulation_logs.reset()
+
+    return {"reset": True, "continuity": simulation_city.get_continuity()}
+
+
+@router.get("/simulation/logs")
+async def get_simulated_logs(
+    limit: int = 150,
+    analyst: dict = Depends(require_analyst)
+):
+
+    ensure_simulation_enabled()
+
+    return simulation_logs.summary(limit=max(1, min(limit, 400)))
