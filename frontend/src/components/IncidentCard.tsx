@@ -20,7 +20,7 @@ export default function IncidentCard({ incident, compact = false, now }: {
 
     if (compact) {
         return (
-            <a href={hrefFor({ page: "incident", id: incident.incident.incident_id })}
+            <a href={hrefFor({ page: "story", id: incident.incident.incident_id })}
                 className="flex items-center gap-4 border-b border-slate-100 py-3 last:border-0 hover:bg-slate-50">
                 <div className="min-w-0 flex-1">
                     <p className="text-xs font-medium text-slate-400">{incident.code}</p>
@@ -37,7 +37,7 @@ export default function IncidentCard({ incident, compact = false, now }: {
     }
 
     return (
-        <a href={hrefFor({ page: "incident", id: incident.incident.incident_id })}
+        <a href={hrefFor({ page: "story", id: incident.incident.incident_id })}
             className="block rounded-2xl border border-slate-200 bg-card p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">

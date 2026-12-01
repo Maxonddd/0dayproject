@@ -7,6 +7,7 @@ import {
 import { containAsset } from "../app/actions";
 import { hrefFor, useCityData } from "../app/cityData";
 import { useIntegration } from "../app/useIntegration";
+import CloseIncidentDialog from "../components/CloseIncidentDialog";
 import ExecutionDialog from "../components/ExecutionDialog";
 import type { ExecutionTarget } from "../components/ExecutionDialog";
 import { Badge, Card, Empty, Notice, PageTitle } from "../components/ui";
@@ -65,6 +66,7 @@ export default function IncidentStory({ id }: { id?: string }) {
     const [target, setTarget] = useState<ExecutionTarget | null>(null);
     const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
+    const [closing, setClosing] = useState(false);
 
     const stories = data?.[0].stories ?? [];
     const avg = data?.[0].metrics;
@@ -85,7 +87,17 @@ export default function IncidentStory({ id }: { id?: string }) {
 
     return (
         <>
-            <PageTitle title="Incident Story" subtitle="Attack or fault, where it came from, how it moved, what to isolate and how to restore safely" />
+            <PageTitle title="Incident Story" subtitle="Attack or fault, where it came from, how it moved, what to isolate and how to restore safely"
+                right={story && (
+                    <div className="flex gap-2">
+                        <a href={hrefFor({ page: "incident", id: story.incident_id })}
+                            className="rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Technical details</a>
+                        {view(story.incident_id)?.open && (
+                            <button onClick={() => setClosing(true)}
+                                className="rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Close incident</button>
+                        )}
+                    </div>
+                )} />
             {error && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-warning">{error}</div>}
             <Notice notice={notice} onClose={() => setNotice(null)} />
 
@@ -117,6 +129,10 @@ export default function IncidentStory({ id }: { id?: string }) {
             )}
 
             {target && <ExecutionDialog target={target} onClose={() => setTarget(null)} onDone={refresh} />}
+            {closing && story && view(story.incident_id) && (
+                <CloseIncidentDialog incident={view(story.incident_id)!} onClose={() => setClosing(false)}
+                    onDone={r => { setNotice(r); refresh(); }} />
+            )}
         </>
     );
 }

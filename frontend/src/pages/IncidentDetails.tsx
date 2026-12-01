@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, Clock, ListChecks, Server, ShieldAlert, Timer, Wrench, XCircle } from "lucide-react";
 
-import { useCityData } from "../app/cityData";
+import { hrefFor, useCityData } from "../app/cityData";
 import { SEVERITY_BADGE, STAGE_BADGE, STAGE_STYLE } from "../app/incidents";
 import { useNow } from "../app/useNow";
 import IncidentTimeline from "../components/IncidentTimeline";
@@ -88,12 +88,16 @@ export default function IncidentDetails({ id }: { id: string }) {
                     <Badge className={STAGE_BADGE[inc.stage]}>{inc.stage}</Badge>
                     <span>Started {new Date(inc.startedAt).toLocaleTimeString()} · {inc.open ? `open ${formatDuration((now - inc.startedAt) / 1000)}` : `closed in ${formatDuration(inc.timeToRecover)}`}</span>
                 </span>}
-                right={inc.open && (
-                    <button onClick={() => setClosing(true)}
-                        className="flex items-center gap-2 rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
-                        <XCircle size={15} /> Close incident
-                    </button>
-                )}
+                right={<div className="flex gap-2">
+                    <a href={hrefFor({ page: "story", id: inc.incident.incident_id })}
+                        className="rounded-lg bg-recovery px-3 py-2 text-sm font-semibold text-white">Incident story</a>
+                    {inc.open && (
+                        <button onClick={() => setClosing(true)}
+                            className="flex items-center gap-2 rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                            <XCircle size={15} /> Close incident
+                        </button>
+                    )}
+                </div>}
             />
             <Notice notice={notice} onClose={() => setNotice(null)} />
             {inc.incident.closure && (

@@ -74,5 +74,64 @@ export function navigate(route: Route) {
     window.location.hash = hrefFor(route);
 }
 
-// Pages that live under the "Recovery" group in the sidebar.
-export const RECOVERY_PAGES = new Set(["overview", "open", "closed", "incident", "alerts", "assets", "recovery", "analytics", "monitoring", "prioritization", "logs", "story"]);
+// Navigation: one flow for the operator, Detect -> Assess -> Contain & Recover -> Results.
+// Each section groups related pages; the pages of a section are shown as tabs.
+export type Page = Route["page"];
+
+export interface NavSection {
+    key: string;
+    step?: number;
+    label: string;
+    hint: string;
+    home: Route;
+    tabs: { route: Route; label: string }[];
+    pages: Page[];
+}
+
+export const NAV_SECTIONS: NavSection[] = [
+    {
+        key: "overview", label: "Overview", hint: "The city right now",
+        home: { page: "overview" }, tabs: [], pages: ["overview"],
+    },
+    {
+        key: "detect", step: 1, label: "Detect", hint: "Alerts and live logs",
+        home: { page: "alerts" },
+        tabs: [{ route: { page: "alerts" }, label: "Alerts" }, { route: { page: "logs" }, label: "Live logs" }],
+        pages: ["alerts", "logs"],
+    },
+    {
+        key: "assess", step: 2, label: "Assess", hint: "Attack or fault? Where from?",
+        home: { page: "open" },
+        tabs: [
+            { route: { page: "open" }, label: "Open incidents" },
+            { route: { page: "story" }, label: "Incident story" },
+            { route: { page: "closed" }, label: "Closed incidents" },
+        ],
+        pages: ["open", "story", "incident", "closed"],
+    },
+    {
+        key: "recover", step: 3, label: "Contain & Recover", hint: "Isolate, restore in priority order",
+        home: { page: "recovery" },
+        tabs: [
+            { route: { page: "recovery" }, label: "Recovery queue" },
+            { route: { page: "prioritization" }, label: "Recovery plan" },
+            { route: { page: "monitoring" }, label: "System health" },
+        ],
+        pages: ["recovery", "prioritization", "monitoring"],
+    },
+    {
+        key: "results", step: 4, label: "Results", hint: "Detect, contain and recover times",
+        home: { page: "analytics" }, tabs: [], pages: ["analytics"],
+    },
+];
+
+// Secondary views, kept under "More" in the sidebar.
+export const MORE_LINKS: { route: Route; label: string }[] = [
+    { route: { page: "assets" }, label: "City assets" },
+    { route: { page: "soc" }, label: "SOC dashboard (classic)" },
+    { route: { page: "classic" }, label: "Smart City Command Center" },
+];
+
+export function sectionOf(page: Page): NavSection | undefined {
+    return NAV_SECTIONS.find(s => s.pages.includes(page));
+}

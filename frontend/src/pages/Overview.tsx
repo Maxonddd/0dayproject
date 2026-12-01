@@ -1,6 +1,6 @@
-import { Activity, AlertCircle, Bell, CheckCircle2, Map as MapIcon, Server } from "lucide-react";
+import { Activity, AlertCircle, ArrowRight, Bell, CheckCircle2, Map as MapIcon, Server } from "lucide-react";
 
-import { navigate, useCityData } from "../app/cityData";
+import { hrefFor, navigate, useCityData } from "../app/cityData";
 import { useNow } from "../app/useNow";
 import { cityState, percentColor } from "../app/incidents";
 import IncidentCard from "../components/IncidentCard";
@@ -25,6 +25,30 @@ export default function Overview() {
         <>
             <PageTitle title="City Overview" subtitle="Live situation picture of the smart city's critical services" />
             <CityStateBanner {...state} continuity={continuity} />
+
+            {open.length > 0 ? (
+                <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-recovery/40 bg-blue-50 px-5 py-4">
+                    <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold uppercase tracking-wide text-recovery">Next step</p>
+                        <p className="font-semibold text-ink">
+                            {open.length === 1 ? "1 open incident" : `${open.length} open incidents`}: {open[0].code} · {open[0].title}
+                        </p>
+                        <p className="text-sm text-slate-500">Find out if it is an attack or a fault, isolate what is needed, then restore in priority order.</p>
+                    </div>
+                    <a href={hrefFor({ page: "story", id: open[0].incident.incident_id })}
+                        className="flex items-center gap-1.5 rounded-lg bg-recovery px-4 py-2 text-sm font-semibold text-white">
+                        Investigate <ArrowRight size={15} />
+                    </a>
+                    <a href={hrefFor({ page: "recovery" })}
+                        className="rounded-lg border border-slate-300 bg-card px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                        Recovery queue
+                    </a>
+                </div>
+            ) : (
+                <div className="mb-5 rounded-2xl border border-green-200 bg-green-50 px-5 py-4 text-sm text-healthy">
+                    <span className="font-semibold">No open incidents.</span> New alerts appear under 1 · Detect.
+                </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
                 <StatCard label="Closed Incidents" value={closed.length} color="text-healthy"

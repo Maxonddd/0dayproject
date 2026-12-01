@@ -3,6 +3,7 @@ import { LoaderCircle } from "lucide-react";
 
 import CityDashboard from "../components/CityDashboard";
 import Header from "../components/Header";
+import SectionTabs from "../components/SectionTabs";
 import Sidebar from "../components/Sidebar";
 import Alerts from "../pages/Alerts";
 import Analytics from "../pages/Analytics";
@@ -94,14 +95,14 @@ function Shell({ userId, onLogout, socView }: {
             <Header userId={userId} connected={connected} updatedAt={updatedAt} alertCount={alertCount} onLogout={onLogout}
                 theme={theme} onToggleTheme={themeValue.toggle} />
             <div className="mt-4 flex flex-col gap-4 lg:flex-row-reverse">
-                <aside className="lg:w-60 lg:shrink-0">
+                <aside className="lg:w-64 lg:shrink-0">
                     <Sidebar current={route} openCount={openCount} alertCount={alertCount} />
                 </aside>
                 <main className="min-w-0 flex-1">
                     {classic
                         ? <div className="overflow-hidden rounded-2xl">{page}</div>
                         : city
-                            ? page
+                            ? <><SectionTabs current={route} />{page}</>
                             : (
                                 <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-card p-16 text-slate-500">
                                     <LoaderCircle className="animate-spin text-recovery" />
