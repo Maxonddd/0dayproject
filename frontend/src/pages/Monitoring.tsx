@@ -3,7 +3,8 @@ import { Activity, CheckCircle2, HeartPulse, Plug, XCircle } from "lucide-react"
 import { hrefFor, useCityData } from "../app/cityData";
 import { titleCase } from "../app/incidents";
 import { useIntegration } from "../app/useIntegration";
-import type { HealthRow, PluginInfo } from "../app/useIntegration";
+import type { HealthRow, PluginInfo, QueueRow } from "../app/useIntegration";
+import RecoveryOrderTable from "../components/RecoveryOrderTable";
 import { Badge, Card, Empty, PageTitle } from "../components/ui";
 
 
@@ -18,16 +19,17 @@ const SLOT_LABEL: Record<string, string> = {
 // Monitoring: which group plug-ins are active, and live health checks (role 2).
 export default function Monitoring() {
     const { city } = useCityData();
-    const { data, error } = useIntegration<[{ plugins: Record<string, PluginInfo> }, HealthRow[]]>(["status", "health?mode=simulation"]);
+    const { data, error } = useIntegration<[{ plugins: Record<string, PluginInfo> }, HealthRow[], QueueRow[]]>(["status", "health?mode=simulation", "recovery-queue?mode=simulation"]);
     const plugins = data?.[0].plugins ?? null;
     const health = data?.[1] ?? [];
+    const queue = data?.[2] ?? [];
 
     const name = (id: string) => city?.assets.find(a => a.asset_id === id)?.name || id;
     const checkNames = [...new Set(health.flatMap(h => Object.keys(h.checks)))];
 
     return (
         <>
-            <PageTitle title="Monitoring" subtitle="Which group plug-ins are running, and live health checks. The recovery order has its own tab: Prioritization." />
+            <PageTitle title="Monitoring" subtitle="Live output of the group plug-ins: recovery order, health checks and what is connected" />
             {error && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-warning">{error}</div>}
 
             <Card title="Active plug-ins" icon={<Plug size={18} />}>
@@ -52,6 +54,8 @@ export default function Monitoring() {
                     </div>
                 )}
             </Card>
+
+            <RecoveryOrderTable className="mt-5" title="Recovery prioritization" queue={queue} prioritizer={plugins?.recovery_prioritizer} />
 
             <Card className="mt-5" title="Health checks" icon={<HeartPulse size={18} />}
                 right={plugins && <span className="text-xs text-slate-400">checker: <span className="font-semibold text-ink">{plugins.health_checker.active}</span></span>}>
