@@ -22,12 +22,33 @@ export interface RecoveryChecks {
     approved: boolean;
 }
 
+// Without a timeout, a request the server never answers (e.g. the server's
+// terminal is frozen) leaves the button on "..." and every action locked.
+const ACTION_TIMEOUT_MS = 15000;
+
 async function post(url: string, body?: unknown) {
-    const response = await authFetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ACTION_TIMEOUT_MS);
+    let response: Response;
+    try {
+        response = await authFetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: body === undefined ? undefined : JSON.stringify(body),
+            signal: controller.signal,
+        });
+    } catch (error) {
+        if (controller.signal.aborted) {
+            throw new Error(
+                "The server did not respond. Check the server terminal: if it shows " +
+                "\"Select\" in its title, press Esc there, then try again.",
+                { cause: error }
+            );
+        }
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
     const data: Record<string, unknown> = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(String(data.detail || `HTTP ${response.status}`));
     return data;
@@ -72,10 +93,17 @@ export async function recoverAsset(assetId: string, name: string, checks: Recove
 }
 
 export async function getExecutionPlan(assetId: string): Promise<ExecutionStep[]> {
-    const response = await authFetch(`/api/city/simulation/assets/${encodeURIComponent(assetId)}/recovery-execution`);
-    if (!response.ok) return [];
-    const data = await response.json();
-    return data.steps ?? [];
+    try {
+        const response = await authFetch(
+            `/api/city/simulation/assets/${encodeURIComponent(assetId)}/recovery-execution`,
+            { signal: AbortSignal.timeout(ACTION_TIMEOUT_MS) }
+        );
+        if (!response.ok) return [];
+        const data = await response.json();
+        return data.steps ?? [];
+    } catch {
+        return [];
+    }
 }
 
 export interface ExecutionResult {

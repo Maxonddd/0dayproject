@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { Activity, AlertCircle, Bell, CheckCircle2, Map as MapIcon, Server } from "lucide-react";
 
 import { navigate, useCityData } from "../app/cityData";
 import { useNow } from "../app/useNow";
 import { cityState, percentColor } from "../app/incidents";
 import IncidentCard from "../components/IncidentCard";
+import AssetDetailPanel from "../components/AssetDetailPanel";
 import RecoveryCityMap from "../components/RecoveryCityMap";
 import { Card, CityStateBanner, Empty, PageTitle, ProgressBar, StatCard } from "../components/ui";
 import { serviceRestoration } from "../recovery/recoveryModel";
@@ -12,6 +14,7 @@ import { serviceRestoration } from "../recovery/recoveryModel";
 export default function Overview() {
     const { city, incidents, alerts } = useCityData();
     const now = useNow();
+    const [selected, setSelected] = useState<string | null>(null);
     if (!city) return null;
 
     const open = incidents.filter(i => i.open);
@@ -61,7 +64,7 @@ export default function Overview() {
 
                 <Card title="City Map" icon={<MapIcon size={18} />} className="xl:col-span-3"
                     right={<a href="#/assets" className="text-sm font-medium text-recovery hover:underline">All assets →</a>}>
-                    <RecoveryCityMap assets={city.assets} onSelect={() => navigate({ page: "assets" })} />
+                    <RecoveryCityMap assets={city.assets} selected={selected} onSelect={setSelected} />
                 </Card>
             </div>
 
@@ -71,6 +74,15 @@ export default function Overview() {
                     ? <Empty text="No incidents detected yet." />
                     : incidents.slice(0, 5).map(i => <IncidentCard key={i.incident.incident_id} incident={i} compact now={now} />)}
             </Card>
+
+            {selected && (
+                <AssetDetailPanel
+                    city={city}
+                    assetId={selected}
+                    onSelect={setSelected}
+                    onClose={() => setSelected(null)}
+                />
+            )}
         </>
     );
 }
