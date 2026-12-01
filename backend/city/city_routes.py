@@ -358,6 +358,21 @@ async def contain_simulated_asset(
     return result
 
 
+@router.get("/simulation/assets/{asset_id}/recovery-execution")
+async def get_simulated_recovery_execution(
+    asset_id: str,
+    analyst: dict = Depends(require_analyst)
+):
+    # Preview of the recovery execution steps for one asset.
+
+    ensure_simulation_enabled()
+
+    try:
+        return simulation_city.recovery_engine.get_execution_plan(asset_id)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+
+
 @router.post("/simulation/assets/{asset_id}/recover")
 async def recover_simulated_asset(
     asset_id: str,

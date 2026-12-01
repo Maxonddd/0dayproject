@@ -1,8 +1,18 @@
 import { authFetch } from "../auth/auth";
 
+export interface ExecutionStep {
+    step: number;
+    key: string;
+    label: string;
+    required: boolean;
+    detail: string;
+    status: "pending" | "done" | "skipped";
+}
+
 export interface ActionResult {
     ok: boolean;
     text: string;
+    execution?: ExecutionStep[];
 }
 
 export interface RecoveryChecks {
@@ -45,18 +55,27 @@ export async function recoverAsset(assetId: string, name: string, checks: Recove
             dependencies?: string[];
             continuity_before?: { continuity_score: number };
             continuity_after?: { continuity_score: number };
+            execution?: ExecutionStep[];
         };
         if (data.recovered) {
             return {
                 ok: true,
                 text: `${name} restored. Continuity ${data.continuity_before?.continuity_score}% → ${data.continuity_after?.continuity_score}%.`,
+                execution: data.execution,
             };
         }
         const extra = data.missing_checks?.join(", ") || data.dependencies?.join(", ") || "";
-        return { ok: false, text: `${name} not recovered: ${data.reason}${extra ? ` (${extra})` : ""}.` };
+        return { ok: false, text: `${name} not recovered: ${data.reason}${extra ? ` (${extra})` : ""}.`, execution: data.execution };
     } catch (error) {
         return { ok: false, text: (error as Error).message };
     }
+}
+
+export async function getExecutionPlan(assetId: string): Promise<ExecutionStep[]> {
+    const response = await authFetch(`/api/city/simulation/assets/${encodeURIComponent(assetId)}/recovery-execution`);
+    if (!response.ok) return [];
+    const data = await response.json();
+    return data.steps ?? [];
 }
 
 export async function resetSimulation(): Promise<ActionResult> {
