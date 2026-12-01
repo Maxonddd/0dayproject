@@ -78,6 +78,31 @@ export async function getExecutionPlan(assetId: string): Promise<ExecutionStep[]
     return data.steps ?? [];
 }
 
+export interface ExecutionResult {
+    asset_id: string;
+    name?: string;
+    rank: number;
+    contained_first?: string | null;
+    recovered: boolean;
+    reason?: string | null;
+    execution: ExecutionStep[];
+    continuity_after?: number;
+}
+
+export interface ExecutionRun {
+    algorithm: string;
+    continuity_before: number;
+    continuity_after: number;
+    results: ExecutionResult[];
+    remaining: string[];
+}
+
+// Recovery Execution driven by the recovery queue: one asset, or the whole
+// queue in priority order when assetId is null (contains first if needed).
+export async function executeRecovery(assetId: string | null, checks: RecoveryChecks): Promise<ExecutionRun> {
+    return await post("/api/integration/simulation/execute", { ...checks, asset_id: assetId }) as unknown as ExecutionRun;
+}
+
 export async function resetSimulation(): Promise<ActionResult> {
     try {
         await post("/api/integration/simulation/reset");

@@ -148,29 +148,19 @@ def run(url, user, password, sim_key):
             step(f"contain {q['asset_id']}", r.ok and r.json().get("executed"), r.json().get("action", "") if r.ok else r.text)
 
     checks = {"threat_removed": True, "integrity_verified": True, "health_check_passed": True, "approved": True}
-    for _ in range(10):  # follow the queue until nothing is left
-        queue = s.get(url + "/integration/recovery-queue", timeout=5).json()
-        ready = [q for q in queue if not q["blocked_by"]]
-        if not ready:
-            break
-        q = ready[0]
-        r = s.post(f"{url}/city/simulation/assets/{q['asset_id']}/recover", json=checks, timeout=5)
-        data = r.json() if r.ok else {}
-        if data.get("recovered"):
-            done = [e["key"] for e in data.get("execution", []) if e["status"] == "done"]
-            open_steps = [e["key"] for e in data.get("execution", []) if e["status"] == "pending"]
-            step(f"recover {q['asset_id']}", not open_steps and "update_status" in done,
-                 f"{data['continuity_before']['continuity_score']}% -> {data['continuity_after']['continuity_score']}%"
-                 f" | executed: {', '.join(done)}")
-        else:
-            # Not recoverable (e.g. still at risk but online): clear it via a normal-activity reading
-            requests.post(url + "/city/simulation/telemetry", headers={"X-Simulation-Key": sim_key},
-                          json={"asset_id": q["asset_id"], "telemetry": {"packet_rate": 100}}, timeout=5)
-            step(f"recover {q['asset_id']}", False, data.get("reason", r.text))
-            break
-
     plan = s.get(url + "/city/simulation/recovery-plan", timeout=5)
-    step("recovery plan endpoint", plan.ok, f"{len(plan.json().get('steps', []))} steps left" if plan.ok else plan.text)
+    step("recovery plan (step by step)", plan.ok, f"{len(plan.json().get('steps', []))} steps" if plan.ok else plan.text)
+
+    # Recovery Execution: run the whole queue in priority order in one call
+    r = s.post(url + "/integration/simulation/execute", json=checks, timeout=15)
+    data = r.json() if r.ok else {}
+    for res in data.get("results", []):
+        done = [e["key"] for e in res.get("execution", []) if e["status"] == "done"]
+        open_steps = [e["key"] for e in res.get("execution", []) if e["status"] == "pending"]
+        step(f"execute {res['asset_id']}", res.get("recovered") and not open_steps,
+             f"{res.get('continuity_after')}% | {', '.join(done) or res.get('reason')}")
+    step("execution finished queue", r.ok and not data.get("remaining"),
+         f"{data.get('continuity_before')}% -> {data.get('continuity_after')}%" if r.ok else r.text)
 
     print("\n6. Health & success metrics")
     health = s.get(url + "/integration/health", timeout=5).json()

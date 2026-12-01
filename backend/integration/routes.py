@@ -5,6 +5,7 @@
 import os
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from backend.auth.auth_routes import require_analyst
 from backend.auth.simulation_auth import require_simulation
@@ -118,3 +119,86 @@ async def reset_simulation(analyst: dict = Depends(require_analyst)):
     simulation_city.__init__()
     apply_plugins(simulation_city)
     return {"reset": True, "continuity": simulation_city.get_continuity()}
+
+
+# ======================================================================
+# Recovery execution driven by the recovery queue (role 1 -> execution)
+# ======================================================================
+
+class ExecuteRequest(BaseModel):
+    """Run Recovery Execution for one asset, or (asset_id omitted) for the
+    whole queue in priority order. The analyst confirms the verification
+    checks once for everything that is executed."""
+
+    asset_id: str | None = None
+    threat_removed: bool = False
+    integrity_verified: bool = False
+    health_check_passed: bool = False
+    approved: bool = False
+
+
+def _execute_one(engine, item):
+    """Contain first when the queue says so, then run the recovery steps."""
+
+    asset = engine.registry.get_asset(item.asset_id)
+    contained = None
+    if item.stage != "CONTAINED" and item.recommendation in ("ACTIVATE_BACKUP_AND_ISOLATE", "ISOLATE_ASSET"):
+        contained = engine.contain_asset(asset.asset_id, approved=True).get("action")
+    return asset, contained
+
+
+@router.post("/simulation/execute")
+async def execute_recovery(request: ExecuteRequest, analyst: dict = Depends(require_analyst)):
+    engine = engine_for("simulation")
+    checks = dict(
+        threat_removed=request.threat_removed,
+        integrity_verified=request.integrity_verified,
+        health_check_passed=request.health_check_passed,
+        approved=request.approved,
+    )
+    if not all(checks.values()):
+        raise HTTPException(status_code=400, detail="All verification checks must be confirmed")
+
+    start = engine.get_continuity()["continuity_score"]
+    results = []
+    attempted = set()
+
+    for _ in range(len(engine.registry.assets) + 1):
+        queue = plugins.recovery_prioritizer.prioritize(engine)
+        if request.asset_id:
+            candidates = [q for q in queue if q.asset_id == request.asset_id and q.asset_id not in attempted]
+        else:
+            candidates = [q for q in queue if not q.blocked_by and q.asset_id not in attempted]
+        if not candidates:
+            break
+        item = candidates[0]
+        attempted.add(item.asset_id)
+        if item.blocked_by:
+            results.append({
+                "asset_id": item.asset_id, "rank": item.rank, "recovered": False,
+                "reason": "Waiting for " + ", ".join(item.blocked_by), "execution": [],
+            })
+            break
+        asset, contained = _execute_one(engine, item)
+        outcome = engine.recover_asset(asset.asset_id, **checks)
+        results.append({
+            "asset_id": asset.asset_id,
+            "name": asset.name,
+            "rank": item.rank,
+            "priority": item.priority,
+            "contained_first": contained,
+            "recovered": outcome.get("recovered", False),
+            "reason": outcome.get("reason"),
+            "execution": outcome.get("execution", []),
+            "continuity_after": engine.get_continuity()["continuity_score"],
+        })
+        if request.asset_id:
+            break
+
+    return {
+        "algorithm": plugins.recovery_prioritizer.name,
+        "continuity_before": start,
+        "continuity_after": engine.get_continuity()["continuity_score"],
+        "results": results,
+        "remaining": [q.asset_id for q in plugins.recovery_prioritizer.prioritize(engine)],
+    }
