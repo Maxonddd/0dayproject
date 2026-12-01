@@ -34,6 +34,7 @@ export type Route =
     | { page: "assets" }
     | { page: "recovery" }
     | { page: "analytics" }
+    | { page: "monitoring" }
     | { page: "soc" }
     | { page: "classic" };
 
@@ -46,6 +47,7 @@ export function parseHash(hash: string): Route {
         case "assets": return { page: "assets" };
         case "recovery": return { page: "recovery" };
         case "analytics": return { page: "analytics" };
+        case "monitoring": return { page: "monitoring" };
         case "soc": return { page: "soc" };
         case "classic": return { page: "classic" };
         default: return { page: "overview" };
@@ -66,4 +68,4 @@ export function navigate(route: Route) {
 }
 
 // Pages that live under the "Recovery" group in the sidebar.
-export const RECOVERY_PAGES = new Set(["overview", "open", "closed", "incident", "alerts", "assets", "recovery", "analytics"]);
+export const RECOVERY_PAGES = new Set(["overview", "open", "closed", "incident", "alerts", "assets", "recovery", "analytics", "monitoring"]);
