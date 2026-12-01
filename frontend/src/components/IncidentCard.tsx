@@ -53,6 +53,14 @@ export default function IncidentCard({ incident, compact = false, now }: {
                 <div className={`h-full rounded-full ${incident.open ? "bg-recovery" : "bg-healthy"} transition-all duration-700`}
                     style={{ width: `${incident.progress}%` }} />
             </div>
+            {incident.incident.closure && (
+                <p className="mt-2 text-xs text-slate-500">
+                    <Badge className={incident.incident.closure.reason === "FALSE_POSITIVE" ? "bg-slate-100 text-slate-600" : "bg-green-50 text-healthy"}>
+                        {incident.incident.closure.reason === "FALSE_POSITIVE" ? "False positive" : "Closed by analyst"}
+                    </Badge>
+                    {incident.incident.closure.note && <span className="ml-2 italic">{incident.incident.closure.note}</span>}
+                </p>
+            )}
             <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
                 <Badge className={STAGE_BADGE[incident.stage]}>{incident.stage}</Badge>
                 <span>{incident.progress}% restored</span>

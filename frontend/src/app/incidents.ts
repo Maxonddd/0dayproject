@@ -45,7 +45,8 @@ export function buildIncidentViews(city: CityStatus): IncidentView[] {
         const p = m.incident.response_progress;
         const status = m.incident.status;
         let stage: IncidentStage = "Investigation";
-        if (status === "RESOLVED") stage = "Closed";
+        const closed = status === "RESOLVED" || status === "FALSE_POSITIVE";
+        if (closed) stage = "Closed";
         else if (status === "RESPONSE_IN_PROGRESS" && p) {
             const notContained = p.unresolved_assets.filter(id => !p.contained_assets.includes(id));
             stage = p.contained_assets.length && notContained.length === 0 ? "Recovery" : "Containment";
@@ -59,7 +60,7 @@ export function buildIncidentViews(city: CityStatus): IncidentView[] {
                 ? `${pretty(top.event_type)} on ${assetName.get(top.asset_id) || top.asset_id}${affected > 1 ? ` (+${affected - 1} systems)` : ""}`
                 : "Incident",
             stage,
-            open: status !== "RESOLVED",
+            open: !closed,
             primaryAssetId: top?.asset_id || "",
             services: m.incident.impact.affected_services.map(serviceLabel),
         };

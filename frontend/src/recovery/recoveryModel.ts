@@ -57,11 +57,22 @@ export interface RecoveryRecord {
     timestamp: string;
 }
 
+export interface IncidentClosure {
+    status: string;
+    reason: "RESOLVED" | "FALSE_POSITIVE";
+    label: string;
+    note: string;
+    closed_by: string;
+    closed_at: string;
+    restored_assets: string[];
+}
+
 export interface CityIncident {
     incident_id: string;
     event_count: number;
     status?: string;
     events: CityEvent[];
+    closure?: IncidentClosure;
     response_progress?: {
         total_assets: number;
         unresolved_assets: string[];
@@ -315,8 +326,9 @@ export function computeIncidentMetrics(city: CityStatus): IncidentMetrics[] {
             .filter(t => t >= startedAt)
             .sort((a, b) => a - b)[0] ?? null;
 
-        const resolved = incident.status === "RESOLVED";
-        const recovered = resolved
+        const closedAt = incident.closure ? ts(incident.closure.closed_at) : null;
+        const resolved = incident.status === "RESOLVED" || incident.status === "FALSE_POSITIVE";
+        const recovered = closedAt !== null ? closedAt : resolved
             ? recoveries
                 .filter(r => r.recovered && assets.has(r.asset_id))
                 .map(r => ts(r.timestamp))
@@ -338,7 +350,7 @@ export function computeIncidentMetrics(city: CityStatus): IncidentMetrics[] {
             timeToDetect: detection !== null ? (detection - startedAt) / 1000 : null,
             timeToContain: contain !== null && detection !== null ? Math.max(0, contain - detection) / 1000 : null,
             timeToRecover: recovered !== null ? (recovered - startedAt) / 1000 : null,
-            progress: Math.round(((total - unresolved) / total) * 100),
+            progress: incident.closure ? 100 : Math.round(((total - unresolved) / total) * 100),
         };
     }).sort((a, b) =>
         SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) ||

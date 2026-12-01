@@ -171,6 +171,23 @@ def run(url, user, password, sim_key):
     statuses = [i.get("status") for i in city["incidents"]]
     step("incident resolved", statuses and all(x == "RESOLVED" for x in statuses), ", ".join(map(str, statuses)))
 
+    print("\n7. Close an incident by hand (false positive)")
+    s.post(url + "/integration/simulation/reset", timeout=5)
+    requests.post(url + "/city/simulation/telemetry", headers={"X-Simulation-Key": sim_key},
+                  json={"asset_id": "CAM-002", "telemetry": {"stream_fps": 0}}, timeout=5)
+    city = s.get(url + "/city/simulation/status", timeout=5).json()
+    open_ids = [i["incident_id"] for i in city["incidents"] if i.get("status") != "RESOLVED"]
+    step("false alarm raised", bool(open_ids), f"{len(open_ids)} open, continuity {city['continuity']['continuity_score']}%")
+    if open_ids:
+        r = s.post(f"{url}/city/simulation/incidents/{open_ids[0]}/close",
+                   json={"reason": "FALSE_POSITIVE", "note": "integration check"}, timeout=5)
+        step("close as false positive", r.ok, r.json().get("reason", "") if r.ok else r.text)
+        city = s.get(url + "/city/simulation/status", timeout=5).json()
+        inc = next(i for i in city["incidents"] if i["incident_id"] == open_ids[0])
+        step("incident closed, systems normal",
+             inc.get("status") == "FALSE_POSITIVE" and city["continuity"]["continuity_score"] == 100,
+             f"{inc.get('status')}, continuity {city['continuity']['continuity_score']}%")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
