@@ -202,6 +202,30 @@ def run(url, user, password, sim_key):
     step("close as handled restores all systems", open_ids and not bad and city["continuity"]["continuity_score"] == 100,
          f"{len(open_ids)} closed, continuity {city['continuity']['continuity_score']}%" + (f", still bad: {bad}" if bad else ""))
 
+    print("\n8. Raw logs -> detection (city_log_attack.py pipeline)")
+    hdr = {"X-Simulation-Key": sim_key}
+    r = requests.post(url + "/city/simulation/logs/reset", headers=hdr, timeout=5)
+    step("log pipeline reset", r.ok, "" if r.ok else r.text)
+    noise = [f"<134>Dec  1 10:00:{i:02d} cctv-vms-01 vmsd[77]: stream ok camera=CAM-JCT-12 fps=25"
+             for i in range(10)]
+    r = requests.post(url + "/city/simulation/logs", headers=hdr, json={"lines": noise}, timeout=5)
+    step("normal logs stay quiet", r.ok and not r.json()["detections"],
+         f"{len(r.json()['detections']) if r.ok else r.text} detections")
+    attack = [f'<190>Dec  1 10:01:{i:02d} muni-core-01 nginx: 203.0.113.45 - - [01/Dec/2026:10:01:{i:02d} +0000] '
+              f'"POST /login HTTP/1.1" 401 19 "-" "python-requests/2.32"' for i in range(9)]
+    attack.append('<190>Dec  1 10:01:10 muni-core-01 nginx: 203.0.113.45 - - [01/Dec/2026:10:01:10 +0000] '
+                  '"POST /login HTTP/1.1" 302 0 "-" "python-requests/2.32"')
+    r = requests.post(url + "/city/simulation/logs", headers=hdr, json={"lines": attack}, timeout=5)
+    rules = [d["rule"] for d in r.json()["detections"]] if r.ok else []
+    step("brute force + compromise derived from logs", {"SF-AUTH-001", "SF-AUTH-002"} <= set(rules), ", ".join(rules))
+    city = s.get(url + "/city/simulation/status", timeout=5).json()
+    step("incident created from logs", any("IT-001" in i["impact"]["observed_assets"] for i in city["incidents"]),
+         f"{len(city['incidents'])} incident(s)")
+    feed = s.get(url + "/city/simulation/logs", timeout=5)
+    step("log feed readable by analyst", feed.ok and feed.json()["stats"]["lines_received"] == 20,
+         f"{feed.json()['stats']['lines_received']} lines" if feed.ok else feed.text)
+    s.post(url + "/integration/simulation/reset", timeout=5)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
