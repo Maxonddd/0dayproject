@@ -17,3 +17,20 @@ __pycache__/
 node_modules/
 frontend/node_modules/
 frontend/dist/
+
+# SentinelFlow - Private Data
+*.db
+*.db-*
+*.db.*
+*.bak
+*.csv
+*.joblib
+*.pkl
+.env
+.env.*
+!.env.example
+.venv-ml/
+.venv/
+__pycache__/
+*.pyc
+node_modules/
