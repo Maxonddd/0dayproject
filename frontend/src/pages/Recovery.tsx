@@ -50,7 +50,7 @@ export default function Recovery() {
 
     return (
         <>
-            <PageTitle title="Recovery" subtitle="Contain, restore and verify city services in priority order"
+            <PageTitle title="Recovery Queue" subtitle="Contain, restore and verify city services in priority order"
                 right={
                     <button onClick={reset} disabled={busy}
                         className="flex items-center gap-2 rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40">

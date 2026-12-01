@@ -64,3 +64,6 @@ export function hrefFor(route: Route): string {
 export function navigate(route: Route) {
     window.location.hash = hrefFor(route);
 }
+
+// Pages that live under the "Recovery" group in the sidebar.
+export const RECOVERY_PAGES = new Set(["overview", "open", "closed", "incident", "alerts", "assets", "recovery", "analytics"]);
