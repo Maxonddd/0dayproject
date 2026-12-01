@@ -121,6 +121,7 @@ export const SERVICE_LABELS: Record<string, string> = {
     CCTV: "Cameras (CCTV)",
     IOT: "IoT & Sensors",
     WATER: "Water",
+    POWER: "Power",
 };
 
 function byId(assets: CityAsset[]) {
@@ -529,6 +530,7 @@ export const ASSET_PLACES: Record<string, { x: number; y: number; place: string 
     "IOT-001": { x: 690, y: 400, place: "Industrial zone gateway" },
     "IOT-002": { x: 880, y: 455, place: "Park air-quality sensor" },
     "WTR-001": { x: 880, y: 265, place: "Water pumping station" },
+    "PWR-001": { x: 480, y: 425, place: "West district substation" },
 };
 
 export function assetPlace(assetId: string): string {

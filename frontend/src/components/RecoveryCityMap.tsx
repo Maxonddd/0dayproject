@@ -5,7 +5,8 @@ import {
     Server,
     TrafficCone,
     Thermometer,
-    Video
+    Video,
+    Zap
 } from "lucide-react";
 
 import { useTheme } from "../app/theme";
@@ -21,6 +22,7 @@ const ICONS: Record<string, typeof Server> = {
     CCTV: Camera,
     IOT: RadioTower,
     WATER: Droplets,
+    POWER: Zap,
 };
 
 const STAGE_COLOR: Record<RecoveryStage, { fill: string; label: string }> = {

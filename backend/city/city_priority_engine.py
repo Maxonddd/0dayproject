@@ -13,6 +13,7 @@ class CityPriorityEngine:
 
     PROFILES = {
         "WATER": (5, 5, 5),
+        "POWER": (5, 5, 5),
         "TRAFFIC": (5, 4, 5),
         "MUNICIPAL_IT": (4, 4, 4),
         "CCTV": (3, 2, 3),

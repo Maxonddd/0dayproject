@@ -4,7 +4,8 @@ import {
     Camera,
     RadioTower,
     TrafficCone,
-    Droplets
+    Droplets,
+    Zap
 } from "lucide-react";
 
 
@@ -40,7 +41,8 @@ const positions: Record<string, { x: number; y: number }> = {
 
     "TRF-002": { x: 125, y: 425 },
     "CAM-002": { x: 375, y: 425 },
-    "IOT-002": { x: 625, y: 425 }
+    "IOT-002": { x: 625, y: 425 },
+    "PWR-001": { x: 875, y: 425 }
 };
 
 
@@ -83,6 +85,9 @@ function getAssetIcon(type: string) {
 
         case "WATER":
             return Droplets;
+
+        case "POWER":
+            return Zap;
 
         default:
             return Server;

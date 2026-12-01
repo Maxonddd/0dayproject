@@ -38,7 +38,7 @@ class CityRegistry:
                 name="Main Junction Controller",
                 asset_type="TRAFFIC",
                 criticality=5,
-                dependencies=["TRF-001"],
+                dependencies=["TRF-001", "PWR-001"],
                 backup_available=True
             )
         )
@@ -59,7 +59,7 @@ class CityRegistry:
                 name="Main Junction Camera",
                 asset_type="CCTV",
                 criticality=3,
-                dependencies=["CAM-001"]
+                dependencies=["CAM-001", "PWR-001"]
             )
         )
 
@@ -91,6 +91,17 @@ class CityRegistry:
                 asset_type="WATER",
                 criticality=5,
                 dependencies=["IT-001"],
+                backup_available=True
+            )
+        )
+
+        # Feeds the Main St / Herzl junction (signals and camera)
+        self.add_asset(
+            CityAsset(
+                asset_id="PWR-001",
+                name="West District Substation",
+                asset_type="POWER",
+                criticality=5,
                 backup_available=True
             )
         )
