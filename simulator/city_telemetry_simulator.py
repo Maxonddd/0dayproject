@@ -12,9 +12,8 @@ class CityTelemetrySimulator(CityAttackSimulator):
         source_ip=None
     ):
 
-        import requests
-
-        response = requests.post(
+        # Reuses the parent's kept-alive session (with connect retries)
+        response = self.session.post(
             self.api_url.replace("/events", "/telemetry"),
             headers=self.headers,
             json={
@@ -22,7 +21,7 @@ class CityTelemetrySimulator(CityAttackSimulator):
                 "telemetry": telemetry,
                 "source_ip": source_ip
             },
-            timeout=5
+            timeout=(3, 10)
         )
 
         response.raise_for_status()

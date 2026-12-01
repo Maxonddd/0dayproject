@@ -101,6 +101,41 @@ export interface CityStatus {
     recovery_records?: RecoveryRecord[];
     continuity_history?: ContinuityRecord[];
     action_history?: ActionRecord[];
+    recovery_priorities?: RecoveryPriorityItem[];
+    recovery_plan?: RecoveryPlanData;
+}
+
+// From backend/city/city_priority_engine.py
+export interface RecoveryPriorityItem {
+    asset_id: string;
+    name: string;
+    cyber_risk_score: number;
+    recovery_priority_score: number;
+    recovery_rank: number;
+    criteria: Record<string, number>;
+    breakdown: Record<string, number>;
+}
+
+// From backend/city/city_recovery_planner.py
+export interface RecoveryPlanStepData {
+    step: number;
+    asset_id: string;
+    name: string;
+    priority_score: number;
+    priority_rank: number;
+    action: string;
+    after: string[];
+    also_restores: string[];
+    continuity_before: number;
+    continuity_after: number;
+    continuity_gain: number;
+}
+
+export interface RecoveryPlanData {
+    current_continuity: number;
+    projected_continuity: number;
+    steps: RecoveryPlanStepData[];
+    blocked_assets: string[];
 }
 
 export type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
