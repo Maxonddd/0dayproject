@@ -472,8 +472,8 @@ class EnhancedCityEngine(CityEngine):
 
 
     def close_incident(self, incident_id, reason, note="", closed_by=""):
-        """Close an incident by hand. A false positive also clears the
-        flag on its assets and brings them back to normal operation."""
+        """Close an incident by hand (handled or false positive). Every
+        asset in the incident is brought back to normal operation."""
 
         if reason not in self.CLOSE_REASONS:
             raise ValueError("reason must be RESOLVED or FALSE_POSITIVE")
@@ -489,17 +489,25 @@ class EnhancedCityEngine(CityEngine):
         before = self.get_continuity()
         restored = []
 
-        if reason == "FALSE_POSITIVE":
-            for asset_id in incident["impact"]["observed_assets"]:
-                asset = self.registry.get_asset(asset_id)
-                if asset is None:
-                    continue
-                asset.isolated = False
-                asset.backup_active = False
-                asset.operational_status = "ONLINE"
-                asset.security_status = "NORMAL"
-                asset.risk_score = 0
-                asset.last_updated = datetime.now(timezone.utc)
+        # Closing an incident (handled or false alarm) brings every
+        # system involved back to a healthy, online state.
+        for asset_id in incident["impact"]["observed_assets"]:
+            asset = self.registry.get_asset(asset_id)
+            if asset is None:
+                continue
+            was_affected = (
+                asset.isolated or asset.backup_active
+                or asset.operational_status != "ONLINE"
+                or asset.risk_score > 0
+                or asset.security_status not in ("NORMAL", "RECOVERED")
+            )
+            asset.isolated = False
+            asset.backup_active = False
+            asset.operational_status = "ONLINE"
+            asset.security_status = "RECOVERED" if reason == "RESOLVED" else "NORMAL"
+            asset.risk_score = 0
+            asset.last_updated = datetime.now(timezone.utc)
+            if was_affected:
                 restored.append(asset_id)
 
         closure = {

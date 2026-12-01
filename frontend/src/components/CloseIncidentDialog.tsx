@@ -11,13 +11,13 @@ const REASONS = [
         key: "RESOLVED" as const,
         label: "Handled",
         icon: CheckCircle2,
-        text: "The incident was dealt with. Close it and keep the systems as they are.",
+        text: "The incident was dealt with. Close it and mark every system in it as recovered and back online.",
     },
     {
         key: "FALSE_POSITIVE" as const,
         label: "False positive",
         icon: ShieldOff,
-        text: "Raised by mistake. Close it and return its flagged systems to normal (risk 0, isolation lifted, back online).",
+        text: "Raised by mistake. Close it and return every system in it to normal.",
     },
 ];
 
@@ -49,6 +49,9 @@ export default function CloseIncidentDialog({ incident, onClose, onDone }: {
                 </div>
                 <p className="mb-4 text-sm text-slate-500">
                     <span className="font-semibold text-ink">{incident.code}</span> · {incident.title}
+                </p>
+                <p className="mb-3 rounded-xl bg-blue-50 px-3 py-2 text-xs text-recovery">
+                    Systems in this incident: {incident.incident.impact.observed_assets.join(", ")}. All of them are restored on close (risk 0, isolation lifted, back online).
                 </p>
                 <div className="space-y-2">
                     {REASONS.map(r => (
