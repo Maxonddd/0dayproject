@@ -85,7 +85,10 @@ function Shell({ userId, onLogout, socView }: {
         }`}>
             <Header userId={userId} connected={connected} updatedAt={updatedAt} alertCount={alertCount} onLogout={onLogout}
                 theme={theme} onToggleTheme={themeValue.toggle} />
-            <div className="mt-4 flex flex-col-reverse gap-4 lg:flex-row">
+            <div className="mt-4 flex flex-col gap-4 lg:flex-row-reverse">
+                <aside className="lg:w-60 lg:shrink-0">
+                    <Sidebar current={route} openCount={openCount} alertCount={alertCount} />
+                </aside>
                 <main className="min-w-0 flex-1">
                     {classic
                         ? <div className="overflow-hidden rounded-2xl">{page}</div>
@@ -98,9 +101,6 @@ function Shell({ userId, onLogout, socView }: {
                                 </div>
                             )}
                 </main>
-                <aside className="lg:w-60 lg:shrink-0">
-                    <Sidebar current={route} openCount={openCount} alertCount={alertCount} />
-                </aside>
             </div>
         </div>
         </ThemeContext.Provider>
