@@ -103,6 +103,18 @@ export async function executeRecovery(assetId: string | null, checks: RecoveryCh
     return await post("/api/integration/simulation/execute", { ...checks, asset_id: assetId }) as unknown as ExecutionRun;
 }
 
+export async function closeIncident(incidentId: string, reason: "RESOLVED" | "FALSE_POSITIVE", note: string): Promise<ActionResult> {
+    try {
+        const data = await post(`/api/city/simulation/incidents/${encodeURIComponent(incidentId)}/close`, { reason, note }) as {
+            closure?: { label: string; restored_assets: string[] };
+        };
+        const restored = data.closure?.restored_assets?.length ? ` Restored: ${data.closure.restored_assets.join(", ")}.` : "";
+        return { ok: true, text: `Incident closed (${data.closure?.label}).${restored}` };
+    } catch (error) {
+        return { ok: false, text: (error as Error).message };
+    }
+}
+
 export async function resetSimulation(): Promise<ActionResult> {
     try {
         await post("/api/integration/simulation/reset");

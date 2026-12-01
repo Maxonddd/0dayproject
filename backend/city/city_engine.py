@@ -302,6 +302,9 @@ class EnhancedCityEngine(CityEngine):
         self.monitoring = CityMonitoring()
         self.telemetry_engine = CityTelemetryEngine()
 
+        # Incidents an analyst closed by hand: incident_id -> closure
+        self.incident_closures = {}
+
         self.monitoring.record_continuity(
             self.get_continuity(),
             "INITIAL_STATE"
@@ -440,6 +443,16 @@ class EnhancedCityEngine(CityEngine):
             else:
                 status = "UNDER_INVESTIGATION"
 
+            closure = self.incident_closures.get(incident["incident_id"])
+
+            if closure and incident["event_count"] > closure["event_count"]:
+                # New activity after it was closed: reopen it
+                incident["reopened_after_close"] = closure
+
+            elif closure:
+                status = closure["status"]
+                incident["closure"] = closure
+
             incident["status"] = status
 
             incident["response_progress"] = {
@@ -450,6 +463,78 @@ class EnhancedCityEngine(CityEngine):
             }
 
         return incidents
+
+
+    CLOSE_REASONS = {
+        "RESOLVED": "Handled: closed by analyst",
+        "FALSE_POSITIVE": "False positive: raised by mistake",
+    }
+
+
+    def close_incident(self, incident_id, reason, note="", closed_by=""):
+        """Close an incident by hand. A false positive also clears the
+        flag on its assets and brings them back to normal operation."""
+
+        if reason not in self.CLOSE_REASONS:
+            raise ValueError("reason must be RESOLVED or FALSE_POSITIVE")
+
+        incident = next(
+            (i for i in super().get_incidents() if i["incident_id"] == incident_id),
+            None
+        )
+
+        if incident is None:
+            raise KeyError(incident_id)
+
+        before = self.get_continuity()
+        restored = []
+
+        if reason == "FALSE_POSITIVE":
+            for asset_id in incident["impact"]["observed_assets"]:
+                asset = self.registry.get_asset(asset_id)
+                if asset is None:
+                    continue
+                asset.isolated = False
+                asset.backup_active = False
+                asset.operational_status = "ONLINE"
+                asset.security_status = "NORMAL"
+                asset.risk_score = 0
+                asset.last_updated = datetime.now(timezone.utc)
+                restored.append(asset_id)
+
+        closure = {
+            "status": "RESOLVED" if reason == "RESOLVED" else "FALSE_POSITIVE",
+            "reason": reason,
+            "label": self.CLOSE_REASONS[reason],
+            "note": note,
+            "closed_by": closed_by,
+            "closed_at": datetime.now(timezone.utc).isoformat(),
+            "event_count": incident["event_count"],
+            "restored_assets": restored,
+        }
+
+        self.incident_closures[incident_id] = closure
+
+        result = {
+            "incident_id": incident_id,
+            "executed": True,
+            "reason": closure["label"] + (": " + note if note else ""),
+            "continuity_before": before,
+            "continuity_after": self.get_continuity(),
+        }
+
+        self.monitoring.record_action(
+            ",".join(incident["impact"]["observed_assets"]),
+            "CLOSE_INCIDENT_" + reason,
+            result
+        )
+
+        self.monitoring.record_continuity(
+            result["continuity_after"],
+            "CLOSE_INCIDENT: " + incident_id[:8]
+        )
+
+        return {**result, "closure": closure}
 
 
     def get_city_status(self):

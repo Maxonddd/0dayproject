@@ -422,3 +422,52 @@ async def get_simulated_recovery_plan(
     ensure_simulation_enabled()
 
     return simulation_city.get_recovery_plan()
+
+
+class CloseIncidentRequest(BaseModel):
+
+    reason: str  # RESOLVED or FALSE_POSITIVE
+    note: str = ""
+
+
+def _close_incident(engine, incident_id, request, analyst):
+
+    try:
+        result = engine.close_incident(
+            incident_id,
+            request.reason,
+            note=request.note,
+            closed_by=str(analyst.get("sub") or analyst.get("user_id") or "")
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown incident")
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    return result
+
+
+@router.post("/incidents/{incident_id}/close")
+async def close_incident(
+    incident_id: str,
+    request: CloseIncidentRequest,
+    analyst: dict = Depends(require_analyst)
+):
+
+    return _close_incident(city, incident_id, request, analyst)
+
+
+@router.post("/simulation/incidents/{incident_id}/close")
+async def close_simulated_incident(
+    incident_id: str,
+    request: CloseIncidentRequest,
+    analyst: dict = Depends(require_analyst)
+):
+
+    ensure_simulation_enabled()
+
+    result = _close_incident(simulation_city, incident_id, request, analyst)
+
+    result["execution_mode"] = "SIMULATION"
+
+    return result

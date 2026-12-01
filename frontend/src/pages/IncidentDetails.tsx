@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, Clock, ListChecks, Server, ShieldAlert, Timer, Wrench } from "lucide-react";
+import { ArrowLeft, Clock, ListChecks, Server, ShieldAlert, Timer, Wrench, XCircle } from "lucide-react";
 
 import { useCityData } from "../app/cityData";
 import { SEVERITY_BADGE, STAGE_BADGE, STAGE_STYLE } from "../app/incidents";
 import { useNow } from "../app/useNow";
 import IncidentTimeline from "../components/IncidentTimeline";
 import RecoveryPriority from "../components/RecoveryPriority";
+import CloseIncidentDialog from "../components/CloseIncidentDialog";
 import { Badge, Card, Empty, Notice, PageTitle, ProgressBar } from "../components/ui";
 import {
     assetPlace,
@@ -47,6 +48,7 @@ export function Playbook({ steps }: { steps: ReturnType<typeof buildIncidentPlay
 export default function IncidentDetails({ id }: { id: string }) {
     const { city, incidents, backendOrder, refresh } = useCityData();
     const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+    const [closing, setClosing] = useState(false);
     const now = useNow();
     const inc = incidents.find(i => i.incident.incident_id === id || i.code === id);
 
@@ -86,8 +88,24 @@ export default function IncidentDetails({ id }: { id: string }) {
                     <Badge className={STAGE_BADGE[inc.stage]}>{inc.stage}</Badge>
                     <span>Started {new Date(inc.startedAt).toLocaleTimeString()} · {inc.open ? `open ${formatDuration((now - inc.startedAt) / 1000)}` : `closed in ${formatDuration(inc.timeToRecover)}`}</span>
                 </span>}
+                right={inc.open && (
+                    <button onClick={() => setClosing(true)}
+                        className="flex items-center gap-2 rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                        <XCircle size={15} /> Close incident
+                    </button>
+                )}
             />
             <Notice notice={notice} onClose={() => setNotice(null)} />
+            {inc.incident.closure && (
+                <div className="mb-4 rounded-xl border border-slate-200 bg-card px-4 py-3 text-sm">
+                    <span className="font-semibold text-ink">{inc.incident.closure.label}</span>
+                    <span className="text-slate-500"> · {new Date(inc.incident.closure.closed_at).toLocaleTimeString()}{inc.incident.closure.closed_by ? ` · by ${inc.incident.closure.closed_by}` : ""}</span>
+                    {inc.incident.closure.note && <p className="mt-1 italic text-slate-500">{inc.incident.closure.note}</p>}
+                    {inc.incident.closure.restored_assets.length > 0 && <p className="mt-1 text-xs text-slate-500">Returned to normal: {inc.incident.closure.restored_assets.join(", ")}</p>}
+                </div>
+            )}
+            {closing && <CloseIncidentDialog incident={inc} onClose={() => setClosing(false)}
+                onDone={r => { setNotice(r); refresh(); }} />}
 
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
                 {[
