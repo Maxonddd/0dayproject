@@ -8,6 +8,9 @@ import {
     HeartPulse,
     LifeBuoy,
     Lock,
+    Maximize2,
+    ListChecks,
+    Map as MapIcon,
     RotateCcw,
     Server,
     ShieldAlert,
@@ -28,9 +31,12 @@ import {
 } from "recharts";
 
 import { authFetch } from "../auth/auth";
+import RecoveryCityMap from "./RecoveryCityMap";
 
 import {
+    assetPlace,
     average,
+    buildIncidentPlaybook,
     buildRecoveryQueue,
     buildTimeline,
     computeIncidentMetrics,
@@ -63,6 +69,15 @@ const STAGE_STYLE: Record<RecoveryStage, { label: string; cls: string }> = {
     HEALTHY: { label: "Healthy", cls: "bg-slate-600/30 text-slate-300" }
 };
 
+const PLAYBOOK_STYLE: Record<string, string> = {
+    BLOCK: "bg-red-500/20 text-red-300",
+    CONTAIN: "bg-sky-500/20 text-sky-300",
+    REVIEW: "bg-orange-500/20 text-orange-300",
+    INVESTIGATE: "bg-amber-500/20 text-amber-300",
+    RESTORE: "bg-emerald-500/20 text-emerald-300",
+    MONITOR: "bg-slate-600/40 text-slate-300"
+};
+
 const RECOVERY_CHECKS = [
     { key: "threat_removed", label: "Threat removed from the asset" },
     { key: "integrity_verified", label: "Integrity verified (config / firmware)" },
@@ -83,6 +98,8 @@ export default function RecoveryDashboard() {
     const [busy, setBusy] = useState<string | null>(null);
     const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
     const [recovering, setRecovering] = useState<QueueItem | null>(null);
+    const [selectedAsset, setSelectedAsset] = useState<string | null>(null);
+    const [selectedIncident, setSelectedIncident] = useState<string | null>(null);
 
 
     // Live polling of the simulated city (same source as the city dashboard)
@@ -153,6 +170,17 @@ export default function RecoveryDashboard() {
     const mttr = average(incidents.map(i => i.timeToRecover));
 
     const openIncidents = incidents.filter(i => i.incident.status !== "RESOLVED");
+
+    const focus =
+        incidents.find(i => i.incident.incident_id === selectedIncident) ||
+        openIncidents[0] ||
+        incidents[0] ||
+        null;
+
+    const playbook = useMemo(
+        () => city && focus ? buildIncidentPlaybook(city, focus.incident, assetPlace) : [],
+        [city, focus]
+    );
 
     const chartData = (city?.continuity_history || []).map(r => ({
         time: new Date(r.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
@@ -246,6 +274,13 @@ export default function RecoveryDashboard() {
                     </div>
                 </div>
                 <div className="flex items-center gap-3 text-sm">
+                    <button
+                        onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()}
+                        className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:bg-slate-800"
+                        title="Presentation mode"
+                    >
+                        <Maximize2 size={14} /> Present
+                    </button>
                     <span className="rounded-full border border-purple-500/50 bg-purple-500/10 px-3 py-1 text-purple-300">
                         SIMULATION
                     </span>
@@ -266,6 +301,77 @@ export default function RecoveryDashboard() {
                     <button onClick={() => setNotice(null)} className="opacity-70 hover:opacity-100"><X size={16} /></button>
                 </div>
             )}
+
+
+            {/* City state banner */}
+
+            {(() => {
+                const down = city.continuity.unavailable_assets.length;
+                const attacked = stageCounts.AT_RISK + stageCounts.OUTAGE;
+                const state = openIncidents.length === 0 && down === 0
+                    ? { cls: "border-emerald-600/60 bg-emerald-950/40 text-emerald-300", title: "ALL CITY SERVICES OPERATIONAL", sub: incidents.length ? `${incidents.length} incident${incidents.length > 1 ? "s" : ""} handled · average recovery ${formatDuration(mttr)}` : "No active threats" }
+                    : attacked > 0 && stageCounts.CONTAINED === 0 && (city.recovery_records || []).length === 0
+                        ? { cls: "border-red-600/70 bg-red-950/50 text-red-300", title: "CITY UNDER ATTACK", sub: `${attacked} asset${attacked > 1 ? "s" : ""} affected · ${down} service${down === 1 ? "" : "s"} down · respond now` }
+                        : { cls: "border-amber-600/60 bg-amber-950/40 text-amber-300", title: "RECOVERY IN PROGRESS", sub: `${stageCounts.CONTAINED} contained · ${down} service${down === 1 ? "" : "s"} still down · ${queue.length} step${queue.length === 1 ? "" : "s"} left` };
+                return (
+                    <section className={`mb-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border px-6 py-4 ${state.cls}`}>
+                        <div className="flex items-center gap-4">
+                            <span className="relative flex h-4 w-4">
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60" />
+                                <span className="relative inline-flex h-4 w-4 rounded-full bg-current" />
+                            </span>
+                            <div>
+                                <p className="text-2xl font-black tracking-wide">{state.title}</p>
+                                <p className="text-sm opacity-80">{state.sub}</p>
+                            </div>
+                        </div>
+                        <div className="text-right">
+                            <p className="text-xs uppercase tracking-widest opacity-70">City continuity</p>
+                            <p className={`text-4xl font-black ${continuityColor}`}>{continuity}%</p>
+                        </div>
+                    </section>
+                );
+            })()}
+
+
+            {/* Map + recommendations */}
+
+            <section className="mb-5 grid grid-cols-1 gap-5 xl:grid-cols-3">
+
+                <Panel title="Live city map" icon={<MapIcon size={18} className="text-cyan-400" />} className="xl:col-span-2"
+                    right={<span className="text-xs text-slate-500">click an asset to find it in the recovery queue</span>}>
+                    <RecoveryCityMap assets={city.assets} selected={selectedAsset} onSelect={id => setSelectedAsset(id === selectedAsset ? null : id)} />
+                </Panel>
+
+                <Panel title="Recommended actions" icon={<ListChecks size={18} className="text-emerald-400" />}
+                    right={focus && <span className={`rounded-full border px-2 py-0.5 text-xs font-bold ${SEVERITY_STYLE[focus.severity]}`}>{focus.severity} · {focus.incident.incident_id.slice(0, 8)}</span>}>
+                    {!focus ? (
+                        <Empty text="No incidents. The recommendation engine will propose a response plan as soon as an attack is detected." />
+                    ) : (
+                        <>
+                            <p className="mb-3 text-xs text-slate-400">
+                                {focus.incident.event_count} correlated events across {focus.incident.impact.affected_services.map(s => s.replace("_", " ").toLowerCase()).join(", ")}. Exposure {focus.incident.impact.exposure_percentage}% of the city.
+                            </p>
+                            <ol className="max-h-[560px] space-y-2.5 overflow-y-auto pr-1">
+                                {playbook.map((step, i) => (
+                                    <li key={i} className={`flex gap-3 rounded-lg border p-3 ${step.done ? "border-emerald-900/60 bg-emerald-950/20" : "border-slate-800 bg-[#0b1220]"}`}>
+                                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                                            step.done ? "bg-emerald-600 text-white" : PLAYBOOK_STYLE[step.kind]
+                                        }`}>
+                                            {step.done ? "✓" : i + 1}
+                                        </span>
+                                        <div>
+                                            <p className={`text-sm ${step.done ? "text-slate-400 line-through decoration-emerald-700" : "text-slate-100"}`}>{step.text}</p>
+                                            {step.why && !step.done && <p className="mt-0.5 text-xs text-slate-500">{step.why}</p>}
+                                        </div>
+                                    </li>
+                                ))}
+                            </ol>
+                        </>
+                    )}
+                </Panel>
+
+            </section>
 
 
             {/* KPI row */}
@@ -341,7 +447,7 @@ export default function RecoveryDashboard() {
                                 </thead>
                                 <tbody>
                                     {queue.map((item, i) => (
-                                        <tr key={item.asset.asset_id} className="border-b border-slate-800/70 align-middle">
+                                        <tr key={item.asset.asset_id} className={`border-b border-slate-800/70 align-middle transition ${selectedAsset === item.asset.asset_id ? "bg-cyan-500/10" : ""}`}>
                                             <td className="p-2 text-lg font-bold text-slate-500">{i + 1}</td>
                                             <td className="p-2">
                                                 <p className="font-semibold">{item.asset.name}</p>
@@ -460,7 +566,7 @@ export default function RecoveryDashboard() {
                     ) : (
                         <div className="max-h-56 space-y-3 overflow-y-auto pr-1">
                             {incidents.map(m => (
-                                <div key={m.incident.incident_id} className="rounded-lg border border-slate-800 bg-[#0b1220] p-3">
+                                <div key={m.incident.incident_id} onClick={() => setSelectedIncident(m.incident.incident_id)} className={`cursor-pointer rounded-lg border bg-[#0b1220] p-3 hover:border-slate-600 ${focus?.incident.incident_id === m.incident.incident_id ? "border-cyan-700" : "border-slate-800"}`}>
                                     <div className="flex items-center justify-between gap-2">
                                         <span className={`rounded-full border px-2 py-0.5 text-xs font-bold ${SEVERITY_STYLE[m.severity]}`}>{m.severity}</span>
                                         <span className="text-xs text-slate-400">{(m.incident.status || "").replaceAll("_", " ")}</span>

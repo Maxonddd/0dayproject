@@ -399,3 +399,126 @@ export function buildTimeline(city: CityStatus, limit = 25): TimelineEntry[] {
     }
     return entries.sort((a, b) => b.time - a.time).slice(0, limit);
 }
+
+export interface PlaybookStep {
+    text: string;
+    why?: string;
+    done: boolean;
+    kind: "BLOCK" | "CONTAIN" | "REVIEW" | "INVESTIGATE" | "RESTORE" | "MONITOR";
+}
+
+// Written, concrete recommendation per incident: who to block, what
+// to isolate, and in which order to bring services back.
+export function buildIncidentPlaybook(
+    city: CityStatus,
+    incident: CityIncident,
+    placeOf: (assetId: string) => string = id => id
+): PlaybookStep[] {
+    const index = byId(city.assets);
+    const involved = new Set(incident.impact.observed_assets);
+    const queue = buildRecoveryQueue(city).filter(i => involved.has(i.asset.asset_id));
+    const steps: PlaybookStep[] = [];
+    const label = (a: CityAsset) => `${a.name} (${placeOf(a.asset_id)})`;
+
+    if (incident.status === "RESOLVED") {
+        return [{
+            kind: "MONITOR",
+            done: false,
+            text: `All affected services are restored. Keep ${[...involved].join(", ")} under heightened monitoring and file the incident report.`,
+        }];
+    }
+
+    const ips = [...new Set(incident.events.map(e => e.source_ip).filter((ip): ip is string => !!ip))];
+    for (const ip of ips) {
+        const targets = [...new Set(incident.events.filter(e => e.source_ip === ip).map(e => e.asset_id))];
+        steps.push({
+            kind: "BLOCK",
+            done: false,
+            text: `Block ${ip} at the city perimeter firewall.`,
+            why: `Source of the attack on ${targets.join(", ")}.`,
+        });
+    }
+
+    for (const item of queue) {
+        const a = item.asset;
+        const deps = item.dependents.length;
+        const depText = deps ? (deps > 1 ? `${deps} services depend on it` : "1 service depends on it") : "no other service depends on it";
+        if (item.stage === "CONTAINED") {
+            steps.push({
+                kind: "CONTAIN", done: true,
+                text: a.backup_active ? `${label(a)} isolated, running on backup.` : `${label(a)} isolated.`,
+            });
+        } else if (item.recommendation === "ACTIVATE_BACKUP_AND_ISOLATE") {
+            steps.push({
+                kind: "CONTAIN", done: false,
+                text: `Switch ${label(a)} to backup and isolate the primary.`,
+                why: `Risk ${a.risk_score}, criticality ${a.criticality}/5, ${depText}.`,
+            });
+        } else if (item.recommendation === "ISOLATE_ASSET") {
+            steps.push({
+                kind: "CONTAIN", done: false,
+                text: `Isolate ${label(a)} from the city network.`,
+                why: `Risk ${a.risk_score}, no backup, ${depText}.`,
+            });
+        } else if (item.recommendation === "MANUAL_REVIEW_REQUIRED") {
+            steps.push({
+                kind: "REVIEW", done: false,
+                text: `Manual review of ${label(a)} before isolating it.`,
+                why: `No backup and criticality ${a.criticality}/5: isolating it takes the service down.`,
+            });
+        } else if (item.recommendation === "INVESTIGATE") {
+            const last = [...incident.events].reverse().find(e => e.asset_id === a.asset_id);
+            steps.push({
+                kind: "INVESTIGATE", done: false,
+                text: `Investigate ${label(a)}${last ? `: ${last.event_type.replaceAll("_", " ").toLowerCase()}` : ""}.`,
+                why: `Risk ${a.risk_score}: below the automatic isolation threshold.`,
+            });
+        }
+    }
+
+    const restorable = queue.filter(i => i.canRecover);
+    if (restorable.length) {
+        // Dependencies first: an asset waits for anything it depends on.
+        const ordered = [...restorable].sort((x, y) => {
+            if (x.asset.dependencies.some(d => d === y.asset.asset_id)) return 1;
+            if (y.asset.dependencies.some(d => d === x.asset.asset_id)) return -1;
+            return x.blockedBy.length - y.blockedBy.length || y.priority - x.priority;
+        });
+        const first = ordered[0];
+        steps.push({
+            kind: "RESTORE",
+            done: false,
+            text: `Restore in this order: ${ordered.map(i => i.asset.name).join(" → ")}.`,
+            why: `${first.asset.name} first: ${first.dependents.length
+                ? `${first.dependents.length} other services depend on it`
+                : `highest criticality (${first.asset.criticality}/5) of the services that are down`}.`,
+        });
+    }
+
+    const stillDown = incident.impact.potentially_affected_assets.filter(id => !involved.has(id) && !isAvailable(id, index));
+    if (stillDown.length) {
+        steps.push({
+            kind: "MONITOR", done: false,
+            text: `Watch knock-on effects on ${stillDown.join(", ")}.`,
+            why: "Down because something they depend on is down.",
+        });
+    }
+
+    return steps;
+}
+
+// Geographic-style layout of the simulated city (viewBox 1000 x 520).
+export const ASSET_PLACES: Record<string, { x: number; y: number; place: string }> = {
+    "IT-001": { x: 500, y: 250, place: "City Hall data center" },
+    "TRF-001": { x: 215, y: 130, place: "Traffic HQ, North district" },
+    "TRF-002": { x: 120, y: 360, place: "Main St / Herzl junction" },
+    "CAM-001": { x: 760, y: 115, place: "Police CCTV room" },
+    "CAM-002": { x: 300, y: 420, place: "Main St / Herzl junction" },
+    "IOT-001": { x: 690, y: 400, place: "Industrial zone gateway" },
+    "IOT-002": { x: 880, y: 455, place: "Park air-quality sensor" },
+    "WTR-001": { x: 880, y: 265, place: "Water pumping station" },
+};
+
+export function assetPlace(assetId: string): string {
+    return ASSET_PLACES[assetId]?.place ?? assetId;
+}
