@@ -134,7 +134,7 @@ export default function CityDashboard() {
             try {
 
                 const response = await authFetch(
-                    "/api/city/status",
+                    "/api/city/simulation/status",
                     {
                         signal: controller.signal
                     }
