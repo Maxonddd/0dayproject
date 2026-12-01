@@ -273,3 +273,101 @@ async def get_simulated_city_status(
     result["execution_mode"] = "SIMULATION"
 
     return result
+
+
+# ==========================================================
+# Simulation integration glue (recovery & dashboard group)
+# These endpoints act ONLY on the isolated simulation engine,
+# never on the real city engine, so the demo can show the
+# full Detect -> Contain -> Recover cycle end to end.
+# ==========================================================
+
+def ensure_simulation_enabled():
+
+    if os.getenv("SIMULATION_ENABLED", "false").lower() != "true":
+        raise HTTPException(
+            status_code=403,
+            detail="Simulation disabled"
+        )
+
+
+@router.post("/simulation/telemetry")
+async def receive_simulated_city_telemetry(
+    request: CityTelemetryRequest,
+    simulation: bool = Depends(require_simulation)
+):
+    # Used by simulator/city_telemetry_simulator.py, which
+    # authenticates with X-Simulation-Key.
+
+    try:
+
+        result = simulation_city.process_telemetry(
+            asset_id=request.asset_id,
+            telemetry=request.telemetry,
+            source_ip=request.source_ip,
+            destination_ip=request.destination_ip
+        )
+
+        result["execution_mode"] = "SIMULATION"
+
+        return result
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+
+@router.post("/simulation/assets/{asset_id}/contain")
+async def contain_simulated_asset(
+    asset_id: str,
+    request: ContainmentRequest,
+    analyst: dict = Depends(require_analyst)
+):
+
+    ensure_simulation_enabled()
+
+    if simulation_city.registry.get_asset(asset_id) is None:
+        raise HTTPException(status_code=404, detail="Unknown city asset")
+
+    result = simulation_city.contain_asset(
+        asset_id,
+        approved=request.approved
+    )
+
+    result["execution_mode"] = "SIMULATION"
+
+    return result
+
+
+@router.post("/simulation/assets/{asset_id}/recover")
+async def recover_simulated_asset(
+    asset_id: str,
+    request: RecoveryRequest,
+    analyst: dict = Depends(require_analyst)
+):
+
+    ensure_simulation_enabled()
+
+    try:
+
+        result = simulation_city.recover_asset(
+            asset_id,
+            threat_removed=request.threat_removed,
+            integrity_verified=request.integrity_verified,
+            health_check_passed=request.health_check_passed,
+            approved=request.approved
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+    result["execution_mode"] = "SIMULATION"
+
+    return result

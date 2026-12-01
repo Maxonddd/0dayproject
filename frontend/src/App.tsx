@@ -2,6 +2,7 @@ import UserInvestigation from './components/UserInvestigation'
 import SecurityAnalytics from './components/SecurityAnalytics'
 import EmployeeWorkspace from './components/EmployeeWorkspace'
 import CityDashboard from './components/CityDashboard'
+import RecoveryDashboard from './components/RecoveryDashboard'
 import Login from './components/Login'
 
 import { useState, useEffect } from 'react'
@@ -69,7 +70,7 @@ function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
   const [dashboard, setDashboard] =
-    useState<'soc' | 'city'>('city')
+    useState<'soc' | 'city' | 'recovery'>('city')
 
   useEffect(() => {
 
@@ -303,6 +304,17 @@ function App() {
                     Smart City Command Center
                 </button>
 
+                <button
+                    onClick={() => setDashboard('recovery')}
+                    className={`rounded-lg px-5 py-3 font-semibold transition ${
+                        dashboard === 'recovery'
+                            ? 'bg-emerald-500/15 border border-emerald-500 text-emerald-400'
+                            : 'border border-slate-700 text-slate-400 hover:bg-slate-800'
+                    }`}
+                >
+                    Recovery Center
+                </button>
+
             </div>
 
             <div className="flex items-center gap-4">
@@ -326,6 +338,10 @@ function App() {
         {dashboard === 'city' ? (
 
             <CityDashboard />
+
+        ) : dashboard === 'recovery' ? (
+
+            <RecoveryDashboard />
 
         ) : (
 
