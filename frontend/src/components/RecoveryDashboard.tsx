@@ -100,6 +100,8 @@ export default function RecoveryDashboard() {
     const [recovering, setRecovering] = useState<QueueItem | null>(null);
     const [selectedAsset, setSelectedAsset] = useState<string | null>(null);
     const [selectedIncident, setSelectedIncident] = useState<string | null>(null);
+    // Order from the backend RecoveryPrioritizer plug-in (role 1), when available.
+    const [backendOrder, setBackendOrder] = useState<string[] | null>(null);
 
 
     // Live polling of the simulated city (same source as the city dashboard)
@@ -118,6 +120,12 @@ export default function RecoveryDashboard() {
                 );
                 if (!response.ok) throw new Error("status " + response.status);
                 const data = await response.json();
+                try {
+                    const q = await authFetch("/api/integration/recovery-queue?mode=simulation", { signal: controller.signal });
+                    if (active) setBackendOrder(q.ok ? (await q.json()).map((i: { asset_id: string }) => i.asset_id) : null);
+                } catch {
+                    if (active) setBackendOrder(null);
+                }
                 if (active) {
                     setCity(data);
                     setConnected(true);
@@ -144,7 +152,28 @@ export default function RecoveryDashboard() {
     }, []);
 
 
-    const queue = useMemo(() => city ? buildRecoveryQueue(city) : [], [city]);
+    const queue = useMemo(() => {
+        if (!city) return [];
+        const local = buildRecoveryQueue(city);
+        if (!backendOrder) return local;
+        const rank = (id: string) => {
+            const i = backendOrder.indexOf(id);
+            return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+        };
+        return [...local].sort((a, b) => rank(a.asset.asset_id) - rank(b.asset.asset_id));
+    }, [city, backendOrder]);
+
+    async function resetDemo() {
+        setBusy("reset");
+        try {
+            const r = await authFetch("/api/integration/simulation/reset", { method: "POST" });
+            setNotice(r.ok ? { ok: true, text: "Simulated city reset to a healthy state." } : { ok: false, text: "Reset failed (HTTP " + r.status + ")." });
+            setSelectedIncident(null);
+            setSelectedAsset(null);
+        } finally {
+            setBusy(null);
+        }
+    }
     const services = useMemo(() => city ? serviceRestoration(city) : [], [city]);
     const incidents = useMemo(() => city ? computeIncidentMetrics(city) : [], [city]);
     const timeline = useMemo(() => city ? buildTimeline(city) : [], [city]);
@@ -280,6 +309,14 @@ export default function RecoveryDashboard() {
                         title="Presentation mode"
                     >
                         <Maximize2 size={14} /> Present
+                    </button>
+                    <button
+                        onClick={resetDemo}
+                        disabled={busy !== null}
+                        className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+                        title="Reset the simulated city"
+                    >
+                        <RotateCcw size={14} /> Reset demo
                     </button>
                     <span className="rounded-full border border-purple-500/50 bg-purple-500/10 px-3 py-1 text-purple-300">
                         SIMULATION
@@ -428,7 +465,7 @@ export default function RecoveryDashboard() {
             <section className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">
 
                 <Panel title="Recovery priority queue" icon={<AlertTriangle size={18} className="text-orange-400" />} className="xl:col-span-2"
-                    right={<span className="text-xs text-slate-500">ordered by criticality, blast radius and dependencies</span>}>
+                    right={<span className="text-xs text-slate-500">{backendOrder ? "order from backend recovery algorithm" : "ordered by criticality, blast radius and dependencies"}</span>}>
                     {queue.length === 0 ? (
                         <Empty text="All city services are healthy. Nothing to recover." />
                     ) : (

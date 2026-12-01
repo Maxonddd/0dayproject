@@ -7,6 +7,9 @@ from backend.city.city_routes import router as city_router
 from backend.response.action_routes import router as action_router
 from backend.response.response_plan_routes import router as response_plan_router
 from backend.response.executor_routes import router as executor_router
+from backend.city.city_routes import city as city_engine, simulation_city as simulation_city_engine
+from backend.integration.routes import router as integration_router
+from backend.integration.plugins import apply_plugins
 
 from fastapi import (
     FastAPI,
@@ -43,6 +46,11 @@ app.include_router(city_router)
 app.include_router(action_router)
 app.include_router(response_plan_router)
 app.include_router(executor_router)
+app.include_router(integration_router)
+
+# Attach group plug-ins (risk scorer, asset source, ...) - see INTEGRATION.md
+apply_plugins(city_engine)
+apply_plugins(simulation_city_engine)
 
 collector = EventCollector()
 detector = DetectionEngine(collector)

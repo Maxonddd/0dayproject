@@ -1,0 +1,46 @@
+{
+  "name": "Coordinated attack on the city",
+  "description": "Attacker 192.0.2.50 hits the core server, then cameras, IoT, traffic and water.",
+  "events": [
+    {
+      "asset_id": "IT-001",
+      "telemetry": {
+        "packet_rate": 1500,
+        "failed_connections": 12
+      },
+      "source_ip": "192.0.2.50",
+      "source_group": "scenario"
+    },
+    {
+      "asset_id": "CAM-001",
+      "telemetry": {
+        "stream_fps": 0
+      },
+      "source_group": "scenario"
+    },
+    {
+      "asset_id": "IOT-001",
+      "telemetry": {
+        "sensor_deviation": 45,
+        "packet_rate": 1300
+      },
+      "source_ip": "192.0.2.50",
+      "source_group": "scenario"
+    },
+    {
+      "asset_id": "TRF-002",
+      "telemetry": {
+        "signal_conflicts": 4
+      },
+      "source_ip": "192.0.2.50",
+      "source_group": "scenario"
+    },
+    {
+      "asset_id": "WTR-001",
+      "telemetry": {
+        "service_available": 0
+      },
+      "source_group": "scenario"
+    }
+  ]
+}
