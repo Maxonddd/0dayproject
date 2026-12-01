@@ -171,7 +171,7 @@ def run(url, user, password, sim_key):
     statuses = [i.get("status") for i in city["incidents"]]
     step("incident resolved", statuses and all(x == "RESOLVED" for x in statuses), ", ".join(map(str, statuses)))
 
-    print("\n7. Close an incident by hand (false positive)")
+    print("\n7. Close incidents by hand")
     s.post(url + "/integration/simulation/reset", timeout=5)
     requests.post(url + "/city/simulation/telemetry", headers={"X-Simulation-Key": sim_key},
                   json={"asset_id": "CAM-002", "telemetry": {"stream_fps": 0}}, timeout=5)
@@ -187,6 +187,20 @@ def run(url, user, password, sim_key):
         step("incident closed, systems normal",
              inc.get("status") == "FALSE_POSITIVE" and city["continuity"]["continuity_score"] == 100,
              f"{inc.get('status')}, continuity {city['continuity']['continuity_score']}%")
+
+    # "Handled" also restores every system in the incident
+    s.post(url + "/integration/simulation/reset", timeout=5)
+    requests.post(url + "/integration/simulation/events/batch", headers={"X-Simulation-Key": sim_key},
+                  json={"events": scenario["events"]}, timeout=10)
+    city = s.get(url + "/city/simulation/status", timeout=5).json()
+    open_ids = [i["incident_id"] for i in city["incidents"] if i.get("status") != "RESOLVED"]
+    for incident_id in open_ids:
+        s.post(f"{url}/city/simulation/incidents/{incident_id}/close", json={"reason": "RESOLVED"}, timeout=5)
+    city = s.get(url + "/city/simulation/status", timeout=5).json()
+    bad = [a["asset_id"] for a in city["assets"]
+           if a["risk_score"] or a["isolated"] or a["operational_status"] != "ONLINE"]
+    step("close as handled restores all systems", open_ids and not bad and city["continuity"]["continuity_score"] == 100,
+         f"{len(open_ids)} closed, continuity {city['continuity']['continuity_score']}%" + (f", still bad: {bad}" if bad else ""))
 
 
 def main():
