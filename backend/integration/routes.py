@@ -202,3 +202,36 @@ async def execute_recovery(request: ExecuteRequest, analyst: dict = Depends(requ
         "results": results,
         "remaining": [q.asset_id for q in plugins.recovery_prioritizer.prioritize(engine)],
     }
+
+
+# ======================================================================
+# Incident story: the challenge questions answered per incident
+# ======================================================================
+
+def _stories(engine, mode):
+    from backend.city.city_incident_story import build_story
+    first_seen = {}
+    if mode == "simulation":
+        from backend.city.city_routes import simulation_logs
+        simulation_logs._check_engine_reset()
+        first_seen = dict(simulation_logs.first_seen_ip)
+    queue = plugins.recovery_prioritizer.prioritize(engine)
+    return [build_story(engine, i, queue, first_seen) for i in engine.get_incidents()]
+
+
+@router.get("/incident-stories")
+async def get_incident_stories(mode: str = "simulation", analyst: dict = Depends(require_analyst)):
+    """Every incident's story plus MTTD / MTTC / MTTR across incidents."""
+    from backend.city.city_incident_story import average_metrics
+    engine = engine_for(mode)
+    stories = _stories(engine, mode)
+    return {"metrics": average_metrics(stories), "stories": stories}
+
+
+@router.get("/incident-story/{incident_id}")
+async def get_incident_story(incident_id: str, mode: str = "simulation", analyst: dict = Depends(require_analyst)):
+    engine = engine_for(mode)
+    for story in _stories(engine, mode):
+        if story["incident_id"] == incident_id:
+            return story
+    raise HTTPException(status_code=404, detail="Unknown incident")

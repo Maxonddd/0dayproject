@@ -224,6 +224,21 @@ def run(url, user, password, sim_key):
     feed = s.get(url + "/city/simulation/logs", timeout=5)
     step("log feed readable by analyst", feed.ok and feed.json()["stats"]["lines_received"] == 20,
          f"{feed.json()['stats']['lines_received']} lines" if feed.ok else feed.text)
+
+    print("\n9. Incident story (attack or fault, source, path, isolate, restore)")
+    r = s.get(url + "/integration/incident-stories", params={"mode": "simulation"}, timeout=5)
+    stories = r.json()["stories"] if r.ok else []
+    story = next((x for x in stories if x["source"]["entry_asset"] == "IT-001"), None)
+    step("story built for the log incident", story is not None, f"{len(stories)} stories" if r.ok else r.text)
+    if story:
+        step("verdict is an attack", story["verdict"]["type"] == "ATTACK", story["verdict"]["type"])
+        step("attacker IP traced", "203.0.113.45" in story["source"]["attacker_ips"], ", ".join(story["source"]["attacker_ips"]))
+        blocked = [b["ip"] for b in story["block"]]
+        step("attacker is on the firewall block list", "203.0.113.45" in blocked, ", ".join(blocked))
+        step("isolate + restore plan present", bool(story["isolate"]) and bool(story["restore"]),
+             f"{len(story['isolate'])} to isolate, {len(story['restore'])} to restore")
+        step("time to detect measured", story["metrics"]["time_to_detect"] is not None,
+             f"{story['metrics']['time_to_detect']} s")
     s.post(url + "/integration/simulation/reset", timeout=5)
 
 

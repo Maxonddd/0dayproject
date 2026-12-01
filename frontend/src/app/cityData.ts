@@ -37,6 +37,7 @@ export type Route =
     | { page: "monitoring" }
     | { page: "prioritization" }
     | { page: "logs" }
+    | { page: "story"; id?: string }
     | { page: "soc" }
     | { page: "classic" };
 
@@ -52,6 +53,7 @@ export function parseHash(hash: string): Route {
         case "monitoring": return { page: "monitoring" };
         case "prioritization": return { page: "prioritization" };
         case "logs": return { page: "logs" };
+        case "story": return parts[1] ? { page: "story", id: decodeURIComponent(parts[1]) } : { page: "story" };
         case "soc": return { page: "soc" };
         case "classic": return { page: "classic" };
         default: return { page: "overview" };
@@ -63,6 +65,7 @@ export function hrefFor(route: Route): string {
         case "open": return "#/incidents/open";
         case "closed": return "#/incidents/closed";
         case "incident": return `#/incident/${encodeURIComponent(route.id)}`;
+        case "story": return route.id ? `#/story/${encodeURIComponent(route.id)}` : "#/story";
         default: return `#/${route.page}`;
     }
 }
@@ -72,4 +75,4 @@ export function navigate(route: Route) {
 }
 
 // Pages that live under the "Recovery" group in the sidebar.
-export const RECOVERY_PAGES = new Set(["overview", "open", "closed", "incident", "alerts", "assets", "recovery", "analytics", "monitoring", "prioritization", "logs"]);
+export const RECOVERY_PAGES = new Set(["overview", "open", "closed", "incident", "alerts", "assets", "recovery", "analytics", "monitoring", "prioritization", "logs", "story"]);
