@@ -24,3 +24,16 @@ body {
 .map-flow {
   animation: map-flow 1.2s linear infinite;
 }
+
+/* SentinelFlow palette (Smart City Command Center redesign) */
+@theme {
+  --color-navy: #172E49;
+  --color-navy-light: #22406a;
+  --color-page: #F1F5F9;
+  --color-card: #FFFFFF;
+  --color-critical: #DC2626;
+  --color-high: #EA580C;
+  --color-warning: #D97706;
+  --color-recovery: #2563EB;
+  --color-healthy: #16A34A;
+}

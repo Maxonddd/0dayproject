@@ -1,0 +1,90 @@
+import { useEffect, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+
+import CityDashboard from "../components/CityDashboard";
+import Header from "../components/Header";
+import Sidebar from "../components/Sidebar";
+import Alerts from "../pages/Alerts";
+import Analytics from "../pages/Analytics";
+import CityAssets from "../pages/CityAssets";
+import ClosedIncidents from "../pages/ClosedIncidents";
+import IncidentDetails from "../pages/IncidentDetails";
+import OpenIncidents from "../pages/OpenIncidents";
+import Overview from "../pages/Overview";
+import Recovery from "../pages/Recovery";
+
+import { parseHash, useCityData } from "./cityData";
+import type { Route } from "./cityData";
+import CityDataProvider from "./CityDataProvider";
+
+
+export default function AnalystShell({ userId, onLogout, socView }: {
+    userId: string;
+    onLogout: () => void;
+    socView: React.ReactNode;
+}) {
+    return (
+        <CityDataProvider>
+            <Shell userId={userId} onLogout={onLogout} socView={socView} />
+        </CityDataProvider>
+    );
+}
+
+function Shell({ userId, onLogout, socView }: {
+    userId: string;
+    onLogout: () => void;
+    socView: React.ReactNode;
+}) {
+    const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
+    const { city, connected, updatedAt, incidents, alerts } = useCityData();
+
+    useEffect(() => {
+        const onHash = () => {
+            setRoute(parseHash(window.location.hash));
+            window.scrollTo({ top: 0 });
+        };
+        window.addEventListener("hashchange", onHash);
+        return () => window.removeEventListener("hashchange", onHash);
+    }, []);
+
+    const openCount = incidents.filter(i => i.open).length;
+    const alertCount = alerts.filter(a => a.open).length;
+    const classic = route.page === "soc" || route.page === "classic";
+
+    let page: React.ReactNode;
+    switch (route.page) {
+        case "open": page = <OpenIncidents />; break;
+        case "closed": page = <ClosedIncidents />; break;
+        case "incident": page = <IncidentDetails id={route.id} />; break;
+        case "alerts": page = <Alerts />; break;
+        case "assets": page = <CityAssets />; break;
+        case "recovery": page = <Recovery />; break;
+        case "analytics": page = <Analytics />; break;
+        case "soc": page = socView; break;
+        case "classic": page = <CityDashboard />; break;
+        default: page = <Overview />;
+    }
+
+    return (
+        <div className="min-h-screen bg-page p-4 text-slate-800">
+            <Header userId={userId} connected={connected} updatedAt={updatedAt} alertCount={alertCount} onLogout={onLogout} />
+            <div className="mt-4 flex flex-col-reverse gap-4 lg:flex-row">
+                <main className="min-w-0 flex-1">
+                    {classic
+                        ? <div className="overflow-hidden rounded-2xl">{page}</div>
+                        : city
+                            ? page
+                            : (
+                                <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-card p-16 text-slate-500">
+                                    <LoaderCircle className="animate-spin text-recovery" />
+                                    {connected ? "Loading city data..." : "Waiting for the backend (is it running with SIMULATION_ENABLED=true?)"}
+                                </div>
+                            )}
+                </main>
+                <aside className="lg:w-60 lg:shrink-0">
+                    <Sidebar current={route} openCount={openCount} alertCount={alertCount} />
+                </aside>
+            </div>
+        </div>
+    );
+}

@@ -59,7 +59,7 @@ Plug-in שלא נטען מסומן FAIL, והמערכת חוזרת לברירת 
 | Risk assessment / הערכת סיכונים | Risk score per event | `SENTINEL_RISK_SCORER` | `score(event, asset) -> RiskAssessment` | `backend/integration/examples/example_risk_scorer.py` |
 | Recovery, role 1 / תפקיד 1 | Recovery order | `SENTINEL_RECOVERY_PRIORITIZER` | `prioritize(engine) -> list[RecoveryQueueItem]` | `backend/integration/examples/example_recovery_prioritizer.py` |
 | Recovery, role 2 / תפקיד 2 | Health checks | `SENTINEL_HEALTH_CHECKER` | `check(engine) -> list[AssetHealth]` | `backend/integration/examples/example_health_checker.py` |
-| Recovery, role 3 / תפקיד 3 | Dashboard | – | `frontend/src/components/RecoveryDashboard.tsx` | – |
+| Recovery, role 3 / תפקיד 3 | Dashboard | – | pages in `frontend/src/pages/`, shared data in `frontend/src/app/` | – |
 
 The value of each variable is `package.module:ClassName`. If a variable is not set, the current behaviour is used.
 Interfaces and defaults: `backend/integration/plugins.py`.
