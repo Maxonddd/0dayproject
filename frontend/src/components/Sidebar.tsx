@@ -22,11 +22,8 @@ const ITEMS: { route: Route; label: string; icon: typeof Bell; badge?: "open" | 
     { route: { page: "assets" }, label: "City Assets", icon: Network },
     { route: { page: "recovery" }, label: "Recovery", icon: RefreshCw },
     { route: { page: "analytics" }, label: "Analytics", icon: BarChart3 },
-];
-
-const CLASSIC: { route: Route; label: string; icon: typeof Bell }[] = [
-    { route: { page: "classic" }, label: "Smart City Command Center (classic)", icon: MonitorSmartphone },
-    { route: { page: "soc" }, label: "SOC Dashboard (classic)", icon: ShieldHalf },
+    { route: { page: "soc" }, label: "SOC Dashboard", icon: ShieldHalf },
+    { route: { page: "classic" }, label: "Smart City Command Center", icon: MonitorSmartphone },
 ];
 
 
@@ -65,9 +62,6 @@ export default function Sidebar({ current, openCount, alertCount }: {
                 i.icon,
                 i.badge === "open" ? openCount : i.badge === "alerts" ? alertCount : undefined
             ))}
-            <div className="mx-3 my-2 hidden border-t border-white/10 lg:block" />
-            <p className="hidden px-4 pt-1 text-[10px] font-semibold uppercase tracking-widest text-[#94a3b8] lg:block">Previous views</p>
-            {CLASSIC.map(i => link(i.route, i.label, i.icon, undefined, true))}
         </nav>
     );
 }
