@@ -4,6 +4,7 @@ import {
     ChevronDown,
     Gauge,
     ListOrdered,
+    ListTree,
     Bell,
     FolderCheck,
     FolderOpen,
@@ -26,6 +27,7 @@ const RECOVERY_ITEMS: { route: Route; label: string; icon: typeof Bell; badge?: 
     { route: { page: "alerts" }, label: "Alerts", icon: Bell, badge: "alerts" },
     { route: { page: "assets" }, label: "City Assets", icon: Network },
     { route: { page: "recovery" }, label: "Recovery Queue", icon: ListOrdered },
+    { route: { page: "prioritization" }, label: "Prioritization", icon: ListTree },
     { route: { page: "monitoring" }, label: "Monitoring", icon: Gauge },
     { route: { page: "analytics" }, label: "Analytics", icon: BarChart3 },
 ];

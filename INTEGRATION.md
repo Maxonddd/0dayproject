@@ -57,7 +57,7 @@ Plug-in שלא נטען מסומן FAIL, והמערכת חוזרת לברירת 
 | Smart city data / מאגר נתונים | Asset list | `SENTINEL_ASSET_SOURCE` | `load_assets() -> list[AssetDefinition]` | `backend/integration/examples/example_asset_source.py` |
 | Smart city data / מאגר נתונים | Events (no code needed) | – | POST to `/integration/simulation/events/batch` | `scenarios/coordinated_attack.json` |
 | Risk assessment / הערכת סיכונים | Risk score per event | `SENTINEL_RISK_SCORER` | `score(event, asset) -> RiskAssessment` | `backend/integration/examples/example_risk_scorer.py` |
-| Recovery, role 1 / תפקיד 1 | Recovery order | `SENTINEL_RECOVERY_PRIORITIZER` | `prioritize(engine) -> list[RecoveryQueueItem]` | `backend/integration/examples/example_recovery_prioritizer.py` |
+| Recovery, role 1 / תפקיד 1 | Recovery order | `SENTINEL_RECOVERY_PRIORITIZER` | `prioritize(engine) -> list[RecoveryQueueItem]` | `backend/integration/examples/example_recovery_prioritizer.py` (on by default: `backend/recovery_group/recovery_prioritizer.py`, set `builtin` to disable) |
 | Recovery, role 2 / תפקיד 2 | Health checks | `SENTINEL_HEALTH_CHECKER` | `check(engine) -> list[AssetHealth]` | `backend/integration/examples/example_health_checker.py` |
 | Recovery, role 3 / תפקיד 3 | Dashboard | – | pages in `frontend/src/pages/`, shared data in `frontend/src/app/` | – |
 
