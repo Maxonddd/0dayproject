@@ -8,3 +8,19 @@ body {
     color: #f1f5f9;
     font-family: Arial, sans-serif;
 }
+/* Recovery city map animations */
+@keyframes map-ping {
+  0% { transform: scale(1); opacity: 0.9; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+.map-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: map-ping 1.4s ease-out infinite;
+}
+@keyframes map-flow {
+  to { stroke-dashoffset: -24; }
+}
+.map-flow {
+  animation: map-flow 1.2s linear infinite;
+}

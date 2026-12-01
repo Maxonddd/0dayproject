@@ -1,0 +1,210 @@
+"""
+One-command end-to-end integration check for SentinelFlow.
+
+    python scripts/integration_check.py
+
+Starts its own backend on a free port with a throw-away database and demo
+keys, then runs the whole Detect -> Assess -> Contain -> Recover cycle
+through the public API and prints PASS / FAIL per step.
+
+Plug-ins: any SENTINEL_* plug-in variables set in your shell are passed to
+the backend, so you can check a group's code before merging it, e.g.
+
+    $env:SENTINEL_RISK_SCORER="backend.integration.examples.example_risk_scorer:ExampleRiskScorer"
+    python scripts/integration_check.py
+
+Against an already running backend instead:
+
+    python scripts/integration_check.py --url http://127.0.0.1:8000 --user soc_admin --password ...
+    (needs SIMULATION_API_KEY in the environment, and resets the simulated city)
+"""
+
+import argparse
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import requests
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCENARIO = ROOT / "scenarios" / "coordinated_attack.json"
+
+results = []
+
+
+def step(name, ok, detail=""):
+    results.append((name, ok, detail))
+    mark = "PASS" if ok else "FAIL"
+    print(f"  [{mark}] {name}" + (f"  - {detail}" if detail else ""))
+    return ok
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def start_backend(tmp):
+    port = free_port()
+    env = dict(os.environ)
+    env.update({
+        "SENTINEL_DB_PATH": str(Path(tmp) / "integration.db"),
+        "JWT_SECRET_KEY": secrets.token_hex(32),
+        "EXECUTOR_API_KEY": secrets.token_hex(16),
+        "AGENT_API_KEY": secrets.token_hex(16),
+        "SIMULATION_API_KEY": secrets.token_hex(16),
+        "SIMULATION_ENABLED": "true",
+        "PYTHONPATH": str(ROOT),
+    })
+    user, password = "integration_analyst", secrets.token_urlsafe(18)
+
+    create_user = (
+        "from backend.auth.auth_manager import AuthManager\n"
+        "from backend.database.db_manager import DatabaseManager\n"
+        "db = DatabaseManager(); db.initialize()\n"
+        f"db.create_user({user!r}, AuthManager().hash_password({password!r}), 'ANALYST')\n"
+    )
+    subprocess.run([sys.executable, "-c", create_user], cwd=ROOT, env=env, check=True)
+
+    log = open(Path(tmp) / "backend.log", "w")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "backend.api:app", "--port", str(port), "--log-level", "warning"],
+        cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+    )
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(60):
+        if proc.poll() is not None:
+            break
+        try:
+            requests.get(url + "/", timeout=1)
+            return proc, url, user, password, env["SIMULATION_API_KEY"], log.name
+        except requests.RequestException:
+            time.sleep(0.25)
+    proc.terminate()
+    print(Path(log.name).read_text())
+    raise SystemExit("Backend did not start (log above)")
+
+
+def run(url, user, password, sim_key):
+    s = requests.Session()
+
+    print("\n1. Backend & auth")
+    r = s.post(url + "/auth/login", json={"user_id": user, "password": password}, timeout=5)
+    if not step("analyst login", r.ok, f"HTTP {r.status_code}"):
+        return
+    s.headers["Authorization"] = "Bearer " + r.json()["access_token"]
+
+    print("\n2. Contracts & plug-ins")
+    r = s.get(url + "/integration/contracts", timeout=5)
+    step("contracts published", r.ok and "IntegrationEvent" in r.json(), ", ".join(r.json()) if r.ok else r.text)
+    r = s.get(url + "/integration/status", timeout=5)
+    status = r.json() if r.ok else {}
+    step("integration status", r.ok)
+    for slot, info in status.get("plugins", {}).items():
+        step(f"plug-in {slot}", not info["error"],
+             (info["error"] or f"{info['active']}{' (custom)' if info['custom'] else ''}"))
+
+    r = s.post(url + "/integration/simulation/reset", timeout=5)
+    step("simulation reset", r.ok and r.json()["continuity"]["continuity_score"] == 100,
+         f"continuity {r.json()['continuity']['continuity_score']}%" if r.ok else r.text)
+
+    print("\n3. Detect (data -> backend)")
+    scenario = json.loads(SCENARIO.read_text(encoding="utf-8"))
+    r = requests.post(url + "/integration/simulation/events/batch",
+                      headers={"X-Simulation-Key": sim_key},
+                      json={"events": scenario["events"]}, timeout=10)
+    batch = r.json() if r.ok else {}
+    step("scenario batch accepted", r.ok and batch.get("rejected") == 0,
+         f"{batch.get('accepted')} accepted, {batch.get('rejected')} rejected" if r.ok else r.text)
+    r = requests.post(url + "/city/simulation/telemetry", headers={"X-Simulation-Key": sim_key},
+                      json={"asset_id": "IOT-002", "telemetry": {"packet_rate": 100}}, timeout=5)
+    step("telemetry simulator endpoint", r.ok, f"HTTP {r.status_code}")
+
+    city = s.get(url + "/city/simulation/status", timeout=5).json()
+    incidents = city["incidents"]
+    step("incident correlated", len(incidents) >= 1, f"{len(incidents)} incident(s)")
+    peak = max((i["impact"]["peak_risk_score"] for i in incidents), default=0)
+
+    print("\n4. Assess (risk)")
+    step("risk scored", peak >= 65, f"peak risk {peak}")
+    step("continuity dropped", city["continuity"]["continuity_score"] < 100,
+         f"{city['continuity']['continuity_score']}%")
+
+    print("\n5. Contain & recover (recovery group)")
+    queue = s.get(url + "/integration/recovery-queue", timeout=5).json()
+    step("recovery queue built", len(queue) > 0, " > ".join(q["asset_id"] for q in queue))
+
+    for q in queue:
+        if q["recommendation"] in ("ACTIVATE_BACKUP_AND_ISOLATE", "ISOLATE_ASSET") and q["stage"] != "CONTAINED":
+            r = s.post(f"{url}/city/simulation/assets/{q['asset_id']}/contain", json={"approved": True}, timeout=5)
+            step(f"contain {q['asset_id']}", r.ok and r.json().get("executed"), r.json().get("action", "") if r.ok else r.text)
+
+    checks = {"threat_removed": True, "integrity_verified": True, "health_check_passed": True, "approved": True}
+    for _ in range(10):  # follow the queue until nothing is left
+        queue = s.get(url + "/integration/recovery-queue", timeout=5).json()
+        ready = [q for q in queue if not q["blocked_by"]]
+        if not ready:
+            break
+        q = ready[0]
+        r = s.post(f"{url}/city/simulation/assets/{q['asset_id']}/recover", json=checks, timeout=5)
+        data = r.json() if r.ok else {}
+        if data.get("recovered"):
+            step(f"recover {q['asset_id']}", True,
+                 f"{data['continuity_before']['continuity_score']}% -> {data['continuity_after']['continuity_score']}%")
+        else:
+            # Not recoverable (e.g. still at risk but online): clear it via a normal-activity reading
+            requests.post(url + "/city/simulation/telemetry", headers={"X-Simulation-Key": sim_key},
+                          json={"asset_id": q["asset_id"], "telemetry": {"packet_rate": 100}}, timeout=5)
+            step(f"recover {q['asset_id']}", False, data.get("reason", r.text))
+            break
+
+    print("\n6. Health & success metrics")
+    health = s.get(url + "/integration/health", timeout=5).json()
+    down = [h["asset_id"] for h in health if not h["available"]]
+    step("all assets healthy", not down, "down: " + ", ".join(down) if down else f"{len(health)} assets up")
+    city = s.get(url + "/city/simulation/status", timeout=5).json()
+    step("continuity restored", city["continuity"]["continuity_score"] == 100, f"{city['continuity']['continuity_score']}%")
+    statuses = [i.get("status") for i in city["incidents"]]
+    step("incident resolved", statuses and all(x == "RESOLVED" for x in statuses), ", ".join(map(str, statuses)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--url")
+    parser.add_argument("--user")
+    parser.add_argument("--password")
+    args = parser.parse_args()
+
+    print("SentinelFlow integration check")
+    if args.url:
+        sim_key = os.getenv("SIMULATION_API_KEY")
+        if not (args.user and args.password and sim_key):
+            raise SystemExit("--url needs --user, --password and SIMULATION_API_KEY")
+        run(args.url.rstrip("/"), args.user, args.password, sim_key)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, url, user, password, sim_key, log = start_backend(tmp)
+            print(f"  backend started at {url} (temporary database)")
+            try:
+                run(url, user, password, sim_key)
+            finally:
+                proc.terminate()
+                proc.wait(timeout=10)
+                if any(not ok for _, ok, _ in results):
+                    print("\n--- backend log ---\n" + Path(log).read_text()[-3000:])
+
+    failed = [name for name, ok, _ in results if not ok]
+    print("\n" + ("ALL CHECKS PASSED" if not failed else f"{len(failed)} CHECK(S) FAILED: " + ", ".join(failed)))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

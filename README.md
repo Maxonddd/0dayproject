@@ -142,3 +142,7 @@ simulation model, not measurements of real infrastructure.
 Detect. Assess. Contain. Recover.
 
 Protect the city without stopping the city.
+
+## Integration between groups
+
+See [INTEGRATION.md](INTEGRATION.md) for plug-in slots, data formats and the one-command check `python scripts/integration_check.py`.
