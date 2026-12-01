@@ -61,6 +61,23 @@ Plug-in שלא נטען מסומן FAIL, והמערכת חוזרת לברירת 
 | Recovery, role 2 / תפקיד 2 | Health checks | `SENTINEL_HEALTH_CHECKER` | `check(engine) -> list[AssetHealth]` | `backend/integration/examples/example_health_checker.py` |
 | Recovery, role 3 / תפקיד 3 | Dashboard | – | pages in `frontend/src/pages/`, shared data in `frontend/src/app/` | – |
 
+### ML classifier (optional) / מסווג ML
+
+`sentinel_learning.py` trains a log classifier from a labelled CSV (columns `Time, Area, System, Sub System, Info Type,
+Status, Info, Deviation, IP Type, IP, Label, Scenario ID, Scenario Type`) and stores rows in `backend/database/sentinel.db`.
+`backend/ml/ml_risk_scorer.py` plugs the trained model into the risk scorer slot. It never lowers a score, raises it only
+when the model is at least 70% sure the event is malicious, and adds "ML: <label> (<confidence>)" to the event details.
+
+```powershell
+pip install -r requirements-ml.txt
+python sentinel_learning.py train data\labelled.csv      # writes sentinel_model.joblib (run the backend once first so sentinel.db exists)
+python sentinel_learning.py predict data\new.csv         # optional: classify a CSV into ml_classified_logs
+$env:SENTINEL_RISK_SCORER="backend.ml.ml_risk_scorer:MLRiskScorer"
+```
+
+CSV files, `*.db` and `*.joblib` are git-ignored on purpose (private data). Without the model or the ML packages the
+plug-in does nothing and the system runs as usual.
+
 The value of each variable is `package.module:ClassName`. If a variable is not set, the current behaviour is used.
 Interfaces and defaults: `backend/integration/plugins.py`.
 

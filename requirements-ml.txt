@@ -1,0 +1,5 @@
+# Optional: only for sentinel_learning.py and the ML risk scorer plug-in.
+# Install on top of requirements.txt:  pip install -r requirements-ml.txt
+pandas==3.1.2
+scikit-learn==1.9.1
+joblib==1.6.0

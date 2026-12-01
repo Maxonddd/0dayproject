@@ -20,3 +20,14 @@ frontend/dist/
 
 # Log-driven attack simulator output
 simulator/lab_logs/
+
+# ML (sentinel_learning.py): private datasets, trained models, ML venv
+*.db-*
+*.db.*
+*.bak
+*.csv
+*.joblib
+*.pkl
+.env.*
+!.env.example
+.venv-ml/
