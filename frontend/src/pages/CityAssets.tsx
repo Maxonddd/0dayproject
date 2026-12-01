@@ -3,6 +3,7 @@ import { Map as MapIcon, Server } from "lucide-react";
 
 import { useCityData } from "../app/cityData";
 import { serviceLabel, STAGE_STYLE } from "../app/incidents";
+import AssetDetailPanel from "../components/AssetDetailPanel";
 import RecoveryCityMap from "../components/RecoveryCityMap";
 import { Badge, Card, PageTitle } from "../components/ui";
 import { assetPlace, dependentsOf, isAvailable, stageOf } from "../recovery/recoveryModel";
@@ -17,8 +18,8 @@ export default function CityAssets() {
     return (
         <>
             <PageTitle title="City Assets" subtitle={`${city.assets.length} monitored systems across ${new Set(city.assets.map(a => a.asset_type)).size} services`} />
-            <Card title="City map" icon={<MapIcon size={18} />} right={<span className="text-xs text-slate-400">click a system to highlight it</span>}>
-                <RecoveryCityMap assets={city.assets} selected={selected} onSelect={id => setSelected(id === selected ? null : id)} />
+            <Card title="City map" icon={<MapIcon size={18} />} right={<span className="text-xs text-slate-400">click a system to see everything about it</span>}>
+                <RecoveryCityMap assets={city.assets} selected={selected} onSelect={setSelected} />
             </Card>
             <Card className="mt-5" title="All systems" icon={<Server size={18} />}>
                 <div className="overflow-x-auto">
@@ -61,6 +62,15 @@ export default function CityAssets() {
                     </table>
                 </div>
             </Card>
+
+            {selected && (
+                <AssetDetailPanel
+                    city={city}
+                    assetId={selected}
+                    onSelect={setSelected}
+                    onClose={() => setSelected(null)}
+                />
+            )}
         </>
     );
 }

@@ -5,6 +5,32 @@ from datetime import datetime, timezone
 import time
 import requests
 from pathlib import Path
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+
+def make_session():
+    """One kept-alive connection for all events, plus retries if a new
+    connection fails to open. On Windows, while the dashboard polls the
+    server, roughly 1 in 8 brand-new connections can hang on connect;
+    reusing the connection avoids that, and the retry covers the rest.
+    Only connection failures are retried (the request never reached the
+    server), so an event is never sent twice."""
+
+    session = requests.Session()
+
+    retry = Retry(
+        total=3,
+        connect=3,
+        read=0,
+        status=0,
+        other=0,
+        backoff_factor=0.3
+    )
+
+    session.mount("http://", HTTPAdapter(max_retries=retry))
+
+    return session
 
 
 class CityAttackSimulator:
@@ -42,6 +68,8 @@ class CityAttackSimulator:
             "X-Simulation-Key": self.api_key
         }
 
+        self.session = make_session()
+
     def send_event(
         self,
         asset_id,
@@ -59,11 +87,11 @@ class CityAttackSimulator:
             "telemetry": telemetry or {}
         }
 
-        response = requests.post(
+        response = self.session.post(
             self.api_url,
             json=payload,
             headers=self.headers,
-            timeout=5,
+            timeout=(3, 10),
             allow_redirects=False
         )
 
