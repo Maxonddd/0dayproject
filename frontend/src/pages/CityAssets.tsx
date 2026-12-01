@@ -44,7 +44,7 @@ export default function CityAssets() {
                                 return (
                                     <tr key={a.asset_id} onClick={() => setSelected(a.asset_id)}
                                         className={`cursor-pointer border-b border-slate-100 hover:bg-slate-50 ${selected === a.asset_id ? "bg-blue-50" : ""}`}>
-                                        <td className="p-2"><p className="font-semibold text-navy">{a.name}</p><p className="font-mono text-xs text-slate-400">{a.asset_id}</p></td>
+                                        <td className="p-2"><p className="font-semibold text-ink">{a.name}</p><p className="font-mono text-xs text-slate-400">{a.asset_id}</p></td>
                                         <td className="p-2">{serviceLabel(a.asset_type)}</td>
                                         <td className="p-2 text-xs text-slate-500">{assetPlace(a.asset_id)}</td>
                                         <td className="p-2"><Badge className={st.cls}>{st.label}</Badge></td>

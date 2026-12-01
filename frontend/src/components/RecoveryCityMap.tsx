@@ -8,6 +8,7 @@ import {
     Video
 } from "lucide-react";
 
+import { useTheme } from "../app/theme";
 import { ASSET_PLACES as PLACES, isAvailable, stageOf } from "../recovery/recoveryModel";
 import type { CityAsset, RecoveryStage } from "../recovery/recoveryModel";
 
@@ -41,6 +42,11 @@ export default function RecoveryCityMap({
     onSelect?: (assetId: string) => void;
     selected?: string | null;
 }) {
+    const { theme } = useTheme();
+    const dark = theme === "dark";
+    const m = dark
+        ? { block: "#0d1628", lot: "#111c2e", road: "#1c2a42", river: "#16365c", street: "#4b5d78", node: "#0b1220", label: "#e2e8f0", halo: "#0b1220" }
+        : { block: "#e2e8f0", lot: "#f1f5f9", road: "#ffffff", river: "#bfdbfe", street: "#94a3b8", node: "#ffffff", label: "#172E49", halo: "#f1f5f9" };
     const index = new Map(assets.map(a => [a.asset_id, a]));
 
     const links = assets.flatMap(a =>
@@ -51,12 +57,12 @@ export default function RecoveryCityMap({
 
     return (
         <div>
-            <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+            <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
                 <svg viewBox="0 0 1000 520" className="block h-auto w-full">
                     <defs>
                         <pattern id="blocks" width="60" height="60" patternUnits="userSpaceOnUse">
-                            <rect width="60" height="60" fill="#e2e8f0" />
-                            <rect x="6" y="6" width="48" height="48" rx="4" fill="#f1f5f9" />
+                            <rect width="60" height="60" fill={m.block} />
+                            <rect x="6" y="6" width="48" height="48" rx="4" fill={m.lot} />
                         </pattern>
                         <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
                             <feGaussianBlur stdDeviation="6" result="b" />
@@ -66,13 +72,13 @@ export default function RecoveryCityMap({
 
                     {/* City blocks, river, main roads */}
                     <rect width="1000" height="520" fill="url(#blocks)" />
-                    <path d="M -10 485 C 200 450, 380 520, 560 470 S 860 500, 1010 440" stroke="#bfdbfe" strokeWidth="26" fill="none" opacity="0.9" />
-                    <path d="M 0 250 H 1000" stroke="#ffffff" strokeWidth="14" />
-                    <path d="M 500 0 V 520" stroke="#ffffff" strokeWidth="14" />
-                    <path d="M 0 360 L 1000 120" stroke="#ffffff" strokeWidth="9" />
-                    <path d="M 120 0 V 520" stroke="#ffffff" strokeWidth="8" />
-                    <text x="20" y="242" fill="#94a3b8" fontSize="12" letterSpacing="2">MAIN ST</text>
-                    <text x="508" y="20" fill="#94a3b8" fontSize="12" letterSpacing="2">HERZL AVE</text>
+                    <path d="M -10 485 C 200 450, 380 520, 560 470 S 860 500, 1010 440" stroke={m.river} strokeWidth="26" fill="none" opacity="0.9" />
+                    <path d="M 0 250 H 1000" stroke={m.road} strokeWidth="14" />
+                    <path d="M 500 0 V 520" stroke={m.road} strokeWidth="14" />
+                    <path d="M 0 360 L 1000 120" stroke={m.road} strokeWidth="9" />
+                    <path d="M 120 0 V 520" stroke={m.road} strokeWidth="8" />
+                    <text x="20" y="242" fill={m.street} fontSize="12" letterSpacing="2">MAIN ST</text>
+                    <text x="508" y="20" fill={m.street} fontSize="12" letterSpacing="2">HERZL AVE</text>
 
                     {/* Network links (dependencies) */}
                     {links.map(l => {
@@ -116,7 +122,7 @@ export default function RecoveryCityMap({
                                     <circle r={r} fill="none" stroke={color} strokeWidth="3" className="map-ping" />
                                 )}
                                 <circle r={r + 6} fill={color} opacity="0.15" filter="url(#glow)" />
-                                <circle r={r} fill="#ffffff" stroke={color} strokeWidth={isSel ? 5 : 3} />
+                                <circle r={r} fill={m.node} stroke={color} strokeWidth={isSel ? 5 : 3} />
                                 <Icon x={-11} y={-11} width={22} height={22} color={color} />
                                 {asset.backup_active && (
                                     <g transform={`translate(${r - 4} ${-r + 4})`}>
@@ -124,8 +130,8 @@ export default function RecoveryCityMap({
                                         <text y="4" textAnchor="middle" fontSize="11" fontWeight="700" fill="white">B</text>
                                     </g>
                                 )}
-                                <text y={r + 18} textAnchor="middle" fontSize="13" fontWeight="700" stroke="#f1f5f9" strokeWidth="4" paintOrder="stroke" fill="#172E49">{asset.name}</text>
-                                <text y={r + 33} textAnchor="middle" fontSize="11" fontWeight="600" fill={color} stroke="#f1f5f9" strokeWidth="3" paintOrder="stroke">
+                                <text y={r + 18} textAnchor="middle" fontSize="13" fontWeight="700" stroke={m.halo} strokeWidth="4" paintOrder="stroke" fill={m.label}>{asset.name}</text>
+                                <text y={r + 33} textAnchor="middle" fontSize="11" fontWeight="600" fill={color} stroke={m.halo} strokeWidth="3" paintOrder="stroke">
                                     {STAGE_COLOR[stage].label}{asset.risk_score ? ` · risk ${asset.risk_score}` : ""}
                                 </text>
                             </g>

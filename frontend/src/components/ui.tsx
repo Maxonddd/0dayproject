@@ -11,7 +11,7 @@ export function Card({ title, icon, right, className = "", children }: {
         <section className={`rounded-2xl border border-slate-200 bg-card p-5 shadow-sm ${className}`}>
             {(title || right) && (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="flex items-center gap-2 text-lg font-bold text-navy">{icon}{title}</h2>
+                    <h2 className="flex items-center gap-2 text-lg font-bold text-ink">{icon}{title}</h2>
                     {right}
                 </div>
             )}
@@ -51,7 +51,7 @@ export function PageTitle({ title, subtitle, right }: {
     return (
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div>
-                <h1 className="text-2xl font-bold text-navy">{title}</h1>
+                <h1 className="text-2xl font-bold text-ink">{title}</h1>
                 {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
             </div>
             {right}

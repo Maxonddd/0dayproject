@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 
 import CityDashboard from "../components/CityDashboard";
@@ -16,6 +16,8 @@ import Recovery from "../pages/Recovery";
 import { parseHash, useCityData } from "./cityData";
 import type { Route } from "./cityData";
 import CityDataProvider from "./CityDataProvider";
+import { initialTheme, saveTheme, ThemeContext } from "./theme";
+import type { Theme } from "./theme";
 
 
 export default function AnalystShell({ userId, onLogout, socView }: {
@@ -37,6 +39,15 @@ function Shell({ userId, onLogout, socView }: {
 }) {
     const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
     const { city, connected, updatedAt, incidents, alerts } = useCityData();
+    const [theme, setTheme] = useState<Theme>(initialTheme);
+    const themeValue = useMemo(() => ({
+        theme,
+        toggle: () => setTheme(t => {
+            const next = t === "dark" ? "light" : "dark";
+            saveTheme(next);
+            return next;
+        }),
+    }), [theme]);
 
     useEffect(() => {
         const onHash = () => {
@@ -66,8 +77,14 @@ function Shell({ userId, onLogout, socView }: {
     }
 
     return (
-        <div className="min-h-screen bg-page p-4 text-slate-800">
-            <Header userId={userId} connected={connected} updatedAt={updatedAt} alertCount={alertCount} onLogout={onLogout} />
+        <ThemeContext.Provider value={themeValue}>
+        <div className={`min-h-screen p-4 ${
+            theme === "dark"
+                ? classic ? "bg-[#0b1220] text-slate-200" : "theme-dark bg-page text-slate-800"
+                : "bg-page text-slate-800"
+        }`}>
+            <Header userId={userId} connected={connected} updatedAt={updatedAt} alertCount={alertCount} onLogout={onLogout}
+                theme={theme} onToggleTheme={themeValue.toggle} />
             <div className="mt-4 flex flex-col-reverse gap-4 lg:flex-row">
                 <main className="min-w-0 flex-1">
                     {classic
@@ -86,5 +103,6 @@ function Shell({ userId, onLogout, socView }: {
                 </aside>
             </div>
         </div>
+        </ThemeContext.Provider>
     );
 }

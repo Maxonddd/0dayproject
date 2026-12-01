@@ -24,7 +24,7 @@ export default function IncidentCard({ incident, compact = false, now }: {
                 className="flex items-center gap-4 border-b border-slate-100 py-3 last:border-0 hover:bg-slate-50">
                 <div className="min-w-0 flex-1">
                     <p className="text-xs font-medium text-slate-400">{incident.code}</p>
-                    <p className="truncate font-semibold text-navy">{incident.title}</p>
+                    <p className="truncate font-semibold text-ink">{incident.title}</p>
                     <div className="mt-1"><Badge className={SEVERITY_BADGE[incident.severity]}>{incident.severity}</Badge></div>
                 </div>
                 <div className="text-right">
@@ -42,7 +42,7 @@ export default function IncidentCard({ incident, compact = false, now }: {
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                     <p className="text-xs font-medium text-slate-400">{incident.code} · {incident.incident.incident_id.slice(0, 8)}</p>
-                    <p className="mt-0.5 font-semibold text-navy">{incident.title}</p>
+                    <p className="mt-0.5 font-semibold text-ink">{incident.title}</p>
                 </div>
                 <Badge className={SEVERITY_BADGE[incident.severity]}>{incident.severity}</Badge>
             </div>

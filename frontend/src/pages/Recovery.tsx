@@ -70,7 +70,7 @@ export default function Recovery() {
                         ].map(([short, label, v]) => (
                             <div key={short as string} className="rounded-xl bg-slate-50 p-3 text-center">
                                 <p className="text-xs font-bold tracking-wider text-recovery">{short}</p>
-                                <p className="mt-1 text-2xl font-bold text-navy">{formatDuration(v as number | null)}</p>
+                                <p className="mt-1 text-2xl font-bold text-ink">{formatDuration(v as number | null)}</p>
                                 <p className="text-xs text-slate-500">{label}</p>
                             </div>
                         ))}

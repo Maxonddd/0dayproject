@@ -28,6 +28,7 @@ body {
 /* SentinelFlow palette (Smart City Command Center redesign) */
 @theme {
   --color-navy: #172E49;
+  --color-ink: #172E49;
   --color-navy-light: #22406a;
   --color-page: #F1F5F9;
   --color-card: #FFFFFF;
@@ -36,4 +37,40 @@ body {
   --color-warning: #D97706;
   --color-recovery: #2563EB;
   --color-healthy: #16A34A;
+}
+
+/* Dark theme for the Command Center pages (toggle in the header).
+   Tailwind v4 utilities read these variables, so redefining them
+   re-colors every page without touching component classes. */
+.theme-dark {
+  color-scheme: dark;
+  --color-ink: #e2e8f0;
+  --color-page: #0b1220;
+  --color-card: #111c2e;
+  --color-slate-50: #162236;
+  --color-slate-100: #1b2940;
+  --color-slate-200: #263650;
+  --color-slate-300: #3a4c68;
+  --color-slate-400: #8392a8;
+  --color-slate-500: #97a6bb;
+  --color-slate-600: #b4c0d0;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f1f5f9;
+  --color-red-50: #3a1418;
+  --color-red-200: #7f1d1d;
+  --color-orange-50: #3a1d0e;
+  --color-orange-200: #7c2d12;
+  --color-amber-50: #33260c;
+  --color-amber-200: #78350f;
+  --color-blue-50: #132548;
+  --color-blue-200: #1e3a8a;
+  --color-green-50: #0f2a1b;
+  --color-green-200: #14532d;
+  /* same hues as the palette, a step brighter for contrast on dark */
+  --color-critical: #ef4444;
+  --color-high: #f97316;
+  --color-warning: #f59e0b;
+  --color-recovery: #3b82f6;
+  --color-healthy: #22c55e;
 }

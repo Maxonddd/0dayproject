@@ -99,7 +99,7 @@ export default function IncidentDetails({ id }: { id: string }) {
                 ].map(([label, value]) => (
                     <div key={label} className="rounded-2xl border border-slate-200 bg-card p-4 shadow-sm">
                         <p className="text-xs text-slate-500">{label}</p>
-                        <p className="mt-1 text-2xl font-bold text-navy">{value}</p>
+                        <p className="mt-1 text-2xl font-bold text-ink">{value}</p>
                     </div>
                 ))}
             </div>
@@ -120,7 +120,7 @@ export default function IncidentDetails({ id }: { id: string }) {
                             return (
                                 <li key={a.asset_id} className="flex items-center justify-between gap-3 py-2.5">
                                     <div>
-                                        <p className="text-sm font-semibold text-navy">{a.name}</p>
+                                        <p className="text-sm font-semibold text-ink">{a.name}</p>
                                         <p className="text-xs text-slate-400">{a.asset_id} · {assetPlace(a.asset_id)}{involved.has(a.asset_id) ? "" : " · knock-on"}</p>
                                     </div>
                                     <Badge className={st.cls}>{st.label}</Badge>

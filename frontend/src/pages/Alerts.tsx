@@ -52,7 +52,7 @@ export default function Alerts() {
                                     <tr key={a.event_id} className="border-b border-slate-100 hover:bg-slate-50">
                                         <td className="p-2 font-mono text-xs text-slate-500">{new Date(a.timestamp).toLocaleTimeString()}</td>
                                         <td className="p-2"><Badge className={SEVERITY_BADGE[a.severity]}>{a.severity}</Badge></td>
-                                        <td className="p-2 font-medium text-navy">{titleCase(a.event_type)}</td>
+                                        <td className="p-2 font-medium text-ink">{titleCase(a.event_type)}</td>
                                         <td className="p-2">{a.assetName} <span className="font-mono text-xs text-slate-400">{a.asset_id}</span></td>
                                         <td className="p-2 font-mono text-xs">{a.source_ip || "—"}</td>
                                         <td className="p-2 font-semibold">{a.risk_score}</td>

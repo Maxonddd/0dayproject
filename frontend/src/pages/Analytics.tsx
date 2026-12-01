@@ -4,16 +4,22 @@ import {
 } from "recharts";
 
 import { useCityData } from "../app/cityData";
+import { chartColors, useTheme } from "../app/theme";
 import { titleCase } from "../app/incidents";
 import { Card, Empty, PageTitle } from "../components/ui";
 import { average, formatDuration, SEVERITY_ORDER } from "../recovery/recoveryModel";
 
 
 const SEV_COLOR = { CRITICAL: "#DC2626", HIGH: "#EA580C", MEDIUM: "#D97706", LOW: "#94a3b8" };
-const tooltip = { contentStyle: { borderRadius: 10, border: "1px solid #e2e8f0", fontSize: 12 } };
 
 export default function Analytics() {
     const { city, incidents, alerts } = useCityData();
+    const c = chartColors(useTheme().theme);
+    const tooltip = {
+        contentStyle: { borderRadius: 10, border: `1px solid ${c.tooltipBorder}`, background: c.tooltipBg, color: c.text, fontSize: 12 },
+        itemStyle: { color: c.text },
+        labelStyle: { color: c.text },
+    };
     if (!city) return null;
 
     const continuity = (city.continuity_history || []).map(r => ({
@@ -43,7 +49,7 @@ export default function Analytics() {
                 {kpis.map(([label, value]) => (
                     <div key={label as string} className="rounded-2xl border border-slate-200 bg-card p-4 shadow-sm">
                         <Timer size={16} className="text-recovery" />
-                        <p className="mt-2 text-2xl font-bold text-navy">{value}</p>
+                        <p className="mt-2 text-2xl font-bold text-ink">{value}</p>
                         <p className="text-xs text-slate-500">{label}</p>
                     </div>
                 ))}
@@ -56,16 +62,16 @@ export default function Analytics() {
                             <AreaChart data={continuity} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
                                 <defs>
                                     <linearGradient id="cont" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="0%" stopColor="#2563EB" stopOpacity={0.25} />
-                                        <stop offset="100%" stopColor="#2563EB" stopOpacity={0} />
+                                        <stop offset="0%" stopColor={c.line} stopOpacity={0.25} />
+                                        <stop offset="100%" stopColor={c.line} stopOpacity={0} />
                                     </linearGradient>
                                 </defs>
-                                <CartesianGrid stroke="#e2e8f0" vertical={false} />
-                                <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} minTickGap={30} />
-                                <YAxis domain={[0, 100]} stroke="#94a3b8" fontSize={11} unit="%" />
+                                <CartesianGrid stroke={c.grid} vertical={false} />
+                                <XAxis dataKey="time" stroke={c.axis} fontSize={11} minTickGap={30} />
+                                <YAxis domain={[0, 100]} stroke={c.axis} fontSize={11} unit="%" />
                                 <Tooltip {...tooltip} formatter={v => [`${v}%`, "Continuity"]}
                                     labelFormatter={(l, p) => `${l} · ${p?.[0]?.payload?.reason ?? ""}`} />
-                                <Area type="stepAfter" dataKey="score" stroke="#2563EB" strokeWidth={2} fill="url(#cont)" isAnimationActive={false} />
+                                <Area type="stepAfter" dataKey="score" stroke={c.line} strokeWidth={2} fill="url(#cont)" isAnimationActive={false} />
                             </AreaChart>
                         </ResponsiveContainer>
                     </div>
@@ -77,10 +83,10 @@ export default function Analytics() {
                     <div className="h-56">
                         <ResponsiveContainer width="100%" height="100%">
                             <BarChart data={bySeverity} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                                <CartesianGrid stroke="#e2e8f0" vertical={false} />
-                                <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} />
-                                <YAxis allowDecimals={false} stroke="#94a3b8" fontSize={11} />
-                                <Tooltip {...tooltip} cursor={{ fill: "#f1f5f9" }} />
+                                <CartesianGrid stroke={c.grid} vertical={false} />
+                                <XAxis dataKey="name" stroke={c.axis} fontSize={11} />
+                                <YAxis allowDecimals={false} stroke={c.axis} fontSize={11} />
+                                <Tooltip {...tooltip} cursor={{ fill: c.cursor }} />
                                 <Bar dataKey="value" name="Alerts" radius={[6, 6, 0, 0]}>
                                     {bySeverity.map(d => <Cell key={d.name} fill={SEV_COLOR[d.name]} />)}
                                 </Bar>
@@ -93,11 +99,11 @@ export default function Analytics() {
                         <div className="h-56">
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart data={byType} layout="vertical" margin={{ top: 5, right: 10, left: 40, bottom: 0 }}>
-                                    <CartesianGrid stroke="#e2e8f0" horizontal={false} />
-                                    <XAxis type="number" allowDecimals={false} stroke="#94a3b8" fontSize={11} />
-                                    <YAxis type="category" dataKey="name" stroke="#94a3b8" fontSize={11} width={120} />
-                                    <Tooltip {...tooltip} cursor={{ fill: "#f1f5f9" }} />
-                                    <Bar dataKey="value" name="Alerts" fill="#172E49" radius={[0, 6, 6, 0]} />
+                                    <CartesianGrid stroke={c.grid} horizontal={false} />
+                                    <XAxis type="number" allowDecimals={false} stroke={c.axis} fontSize={11} />
+                                    <YAxis type="category" dataKey="name" stroke={c.axis} fontSize={11} width={120} />
+                                    <Tooltip {...tooltip} cursor={{ fill: c.cursor }} />
+                                    <Bar dataKey="value" name="Alerts" fill={c.bar} radius={[0, 6, 6, 0]} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </div>

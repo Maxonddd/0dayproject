@@ -66,7 +66,7 @@ export default function RecoveryPriority({ items, onResult, highlight, limit }: 
                                 className={`border-b border-slate-100 align-middle ${highlight === item.asset.asset_id ? "bg-blue-50" : ""}`}>
                                 <td className="p-2 text-lg font-bold text-slate-300">{i + 1}</td>
                                 <td className="p-2">
-                                    <p className="font-semibold text-navy">{item.asset.name}</p>
+                                    <p className="font-semibold text-ink">{item.asset.name}</p>
                                     <p className="font-mono text-xs text-slate-400">{item.asset.asset_id} · risk {item.asset.risk_score}</p>
                                 </td>
                                 <td className="p-2">
@@ -134,11 +134,11 @@ function RecoveryDialog({ item, busy, onCancel, onConfirm }: {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/50 p-4 backdrop-blur-sm">
             <div className="w-full max-w-md rounded-2xl bg-card p-6 shadow-2xl">
                 <div className="mb-3 flex items-center justify-between">
-                    <h3 className="text-lg font-bold text-navy">Verified recovery</h3>
-                    <button onClick={onCancel} className="text-slate-400 hover:text-navy"><X size={18} /></button>
+                    <h3 className="text-lg font-bold text-ink">Verified recovery</h3>
+                    <button onClick={onCancel} className="text-slate-400 hover:text-ink"><X size={18} /></button>
                 </div>
                 <p className="mb-4 text-sm text-slate-500">
-                    Restore <span className="font-semibold text-navy">{item.asset.name}</span> ({item.asset.asset_id}) to normal operation.
+                    Restore <span className="font-semibold text-ink">{item.asset.name}</span> ({item.asset.asset_id}) to normal operation.
                     All checks are required.
                 </p>
                 <div className="space-y-2">

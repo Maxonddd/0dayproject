@@ -46,7 +46,7 @@ export default function Sidebar({ current, openCount, alertCount }: {
             className={`flex items-center gap-3 rounded-xl px-4 ${small ? "py-2 text-xs" : "py-3 text-sm"} font-medium transition ${
                 isActive(route)
                     ? "bg-navy-light text-white shadow-inner"
-                    : "text-slate-300 hover:bg-white/5 hover:text-white"
+                    : "text-[#cbd5e1] hover:bg-white/5 hover:text-white"
             }`}
         >
             <Icon size={small ? 15 : 18} className="shrink-0" />
