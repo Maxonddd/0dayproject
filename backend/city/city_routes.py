@@ -174,6 +174,22 @@ async def get_recovery_records(
 
     return city.get_recovery_records()
 
+
+@router.get("/recovery-priorities")
+async def get_recovery_priorities(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_recovery_priorities()
+
+
+@router.get("/recovery-plan")
+async def get_recovery_plan(
+    analyst: dict = Depends(require_analyst)
+):
+
+    return city.get_recovery_plan()
+
 class CityTelemetryRequest(BaseModel):
 
     asset_id: str
@@ -371,3 +387,23 @@ async def recover_simulated_asset(
     result["execution_mode"] = "SIMULATION"
 
     return result
+
+
+@router.get("/simulation/recovery-priorities")
+async def get_simulated_recovery_priorities(
+    analyst: dict = Depends(require_analyst)
+):
+
+    ensure_simulation_enabled()
+
+    return simulation_city.get_recovery_priorities()
+
+
+@router.get("/simulation/recovery-plan")
+async def get_simulated_recovery_plan(
+    analyst: dict = Depends(require_analyst)
+):
+
+    ensure_simulation_enabled()
+
+    return simulation_city.get_recovery_plan()

@@ -7,6 +7,8 @@ from backend.city.city_impact_engine import CityImpactEngine
 from backend.city.city_containment_engine import CityContainmentEngine
 from backend.city.city_recovery_engine import CityRecoveryEngine
 from backend.city.city_continuity_engine import CityContinuityEngine
+from backend.city.city_priority_engine import CityPriorityEngine
+from backend.city.city_recovery_planner import CityRecoveryPlanner
 
 
 class CityEngine:
@@ -38,6 +40,15 @@ class CityEngine:
 
         self.continuity_engine = CityContinuityEngine(
             self.registry
+        )
+
+        self.priority_engine = CityPriorityEngine(
+            self.registry
+        )
+
+        self.recovery_planner = CityRecoveryPlanner(
+            self.registry,
+            self.priority_engine
         )
 
 
@@ -244,6 +255,16 @@ class CityEngine:
         return self.continuity_engine.calculate_continuity()
 
 
+    def get_recovery_priorities(self):
+
+        return self.priority_engine.get_priorities()
+
+
+    def get_recovery_plan(self):
+
+        return self.recovery_planner.build_plan()
+
+
     def get_city_status(self):
 
         return {
@@ -258,7 +279,11 @@ class CityEngine:
                 self.correlator.events
             ),
 
-            "recovery_records": self.get_recovery_records()
+            "recovery_records": self.get_recovery_records(),
+
+            "recovery_priorities": self.get_recovery_priorities(),
+
+            "recovery_plan": self.get_recovery_plan()
         }
 
 # SENTINELFLOW_MONITORING_EXTENSION
