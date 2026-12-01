@@ -58,7 +58,7 @@ def fit(X,y):
     return SGDClassifier(loss='log_loss',class_weight='balanced',max_iter=25,tol=1e-3,random_state=42).fit(X,y)
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('mode',choices=['train','predict']); p.add_argument('csv'); p.add_argument('--db',default='backend/database/sentinel.db'); p.add_argument('--model',default='sentinel_model.joblib'); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('mode',choices=['train','predict']); p.add_argument('csv'); p.add_argument('--db',default='backend/database/sentinel.db'); p.add_argument('--model',default='backend/ml/sentinel_model.joblib'); a=p.parse_args()
     if not Path(a.db).is_file(): raise FileNotFoundError(a.db)
     conn=sqlite3.connect(a.db,timeout=60)
     try:
@@ -71,7 +71,7 @@ def main():
             # Exclude training rows belonging to scenarios present in validation.
             held=set(df.loc[test,'Scenario ID'].dropna()); train = train & ~df['Scenario ID'].isin(held).to_numpy()
             m=fit(X[train],y[train]); print('TEMPORAL HOLDOUT (last two days):'); print(classification_report(y[test],m.predict(X[test]),zero_division=0))
-            m=fit(X,y); joblib.dump((h,m,batch),a.model); print('[TRAINED]',len(df), 'rows')
+            m=fit(X,y); joblib.dump((h,m,batch),a.model,compress=3); print('[TRAINED]',len(df), 'rows')
         else:
             df=read_csv(a.csv,False); h,m,version=joblib.load(a.model); X=h.transform(features(df)); probs=m.predict_proba(X); idx=probs.argmax(axis=1); scores=probs.max(axis=1); labels=[m.classes_[i].split('|',1) for i in idx]
             df['predicted_label']=[v[0] for v in labels]; df['predicted_scenario_type']=[v[1] or None for v in labels]; df['model_score']=scores; df['needs_review']=(scores<0.70).astype(int); df['model_version']=version; df['predicted_at']=datetime.now(timezone.utc).isoformat(); df['predicted_scenario_id']=None

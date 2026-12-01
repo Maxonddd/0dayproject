@@ -61,22 +61,25 @@ Plug-in שלא נטען מסומן FAIL, והמערכת חוזרת לברירת 
 | Recovery, role 2 / תפקיד 2 | Health checks | `SENTINEL_HEALTH_CHECKER` | `check(engine) -> list[AssetHealth]` | `backend/integration/examples/example_health_checker.py` |
 | Recovery, role 3 / תפקיד 3 | Dashboard | – | pages in `frontend/src/pages/`, shared data in `frontend/src/app/` | – |
 
-### ML classifier (optional) / מסווג ML
+### ML classifier / מסווג ML
 
-`sentinel_learning.py` trains a log classifier from a labelled CSV (columns `Time, Area, System, Sub System, Info Type,
-Status, Info, Deviation, IP Type, IP, Label, Scenario ID, Scenario Type`) and stores rows in `backend/database/sentinel.db`.
-`backend/ml/ml_risk_scorer.py` plugs the trained model into the risk scorer slot. It never lowers a score, raises it only
-when the model is at least 70% sure the event is malicious, and adds "ML: <label> (<confidence>)" to the event details.
+The model is trained on the city's labelled log dataset (`unified_log_labeled.csv`, 372k lines, labels
+normal / attack / anomaly + scenario) and **ships with the repo**: `backend/ml/sentinel_model.joblib`.
+Held-out test on the last two days: 97% accuracy, attack precision 0.90 / recall 0.93.
+The CSV files themselves are private data (git-ignored): put `unified_log.csv` and `unified_log_labeled.csv`
+in the repo root.
 
 ```powershell
-pip install -r requirements-ml.txt
-python sentinel_learning.py train data\labelled.csv      # writes sentinel_model.joblib (run the backend once first so sentinel.db exists)
-python sentinel_learning.py predict data\new.csv         # optional: classify a CSV into ml_classified_logs
-$env:SENTINEL_RISK_SCORER="backend.ml.ml_risk_scorer:MLRiskScorer"
+pip install -r requirements-ml.txt                       # pandas, scikit-learn, joblib
+python simulator/ml_replay.py --list                     # classify unified_log.csv, list what the model found
+python simulator/ml_replay.py                            # demo: replay the clearest attack + fault into the city
+python simulator/ml_replay.py --pick 13 11               # replay chosen incidents from --list
+python sentinel_learning.py train unified_log_labeled.csv  # retrain (about 3 min), overwrites the shipped model
 ```
 
-CSV files, `*.db` and `*.joblib` are git-ignored on purpose (private data). Without the model or the ML packages the
-plug-in does nothing and the system runs as usual.
+Replayed incidents show in Incident Story with the ML verdict ("ML model: attack (traffic light tamper)").
+Optional: `$env:SENTINEL_RISK_SCORER="backend.ml.ml_risk_scorer:MLRiskScorer"` also runs the model on every
+live event (it never lowers a score). Without the ML packages the backend runs as usual.
 
 The value of each variable is `package.module:ClassName`. If a variable is not set, the current behaviour is used.
 Interfaces and defaults: `backend/integration/plugins.py`.
