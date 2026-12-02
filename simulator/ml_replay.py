@@ -111,7 +111,12 @@ def show(incidents, total):
 
 # ---------------------------------------------------------------- replay
 
+ASSET_OVERRIDE = None   # --asset: put every replayed line on one city system
+
+
 def asset_for(row):
+    if ASSET_OVERRIDE:
+        return ASSET_OVERRIDE
     system, sub = row["System"], row["Sub System"]
     if system == "Water":
         return "WTR-001"
@@ -213,7 +218,11 @@ def main():
     parser.add_argument("--pick", type=int, nargs="*", help="incident numbers from --list to replay")
     parser.add_argument("--delay", type=float, default=0.6, help="seconds between replayed lines")
     parser.add_argument("--no-reset", action="store_true", help="keep the current city state")
+    parser.add_argument("--asset", help="replay every line onto this city system (e.g. IOT-002), "
+                                        "so it stays separate from an attack on other systems")
     args = parser.parse_args()
+    global ASSET_OVERRIDE
+    ASSET_OVERRIDE = args.asset
 
     for path, what in ((args.csv, "log file"), (args.model, "model")):
         if not Path(path).exists():
