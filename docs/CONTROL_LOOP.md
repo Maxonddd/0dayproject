@@ -31,6 +31,14 @@ Demo: `python simulator/ml_replay.py --pick 54` (a vendor firmware update) is
 flagged as a likely false alarm; the domino attack is confirmed at once.
 In the dashboard: Verify & Assess > Incident story, "Is it real?" card.
 
+One command for the presentation: `python scripts/demo_run.py` runs the domino
+attack, waits 150 s (longer than the 120 s correlation window, so the two never
+merge) and then replays the false alarm with `--no-reset`, so the attack's
+results stay on screen. Results > Service downtime and Detection accuracy show
+how long each service was down or ran on backup, resident-minutes without
+service, the model's holdout accuracy and the false alarms stopped before any
+isolation (`GET /integration/results`).
+
 ## 2. Roles: each user has an account and permitted actions
 
 `backend/auth/permissions.py` (enforced on every endpoint):

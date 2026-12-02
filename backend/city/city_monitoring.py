@@ -17,6 +17,10 @@ class CityMonitoring:
             "unavailable_assets": list(
                 continuity["unavailable_assets"]
             ),
+            # systems kept running on their backup (downtime avoided)
+            "backup_assets": list(
+                continuity.get("backup_assets", [])
+            ),
             "reason": reason
         }
 

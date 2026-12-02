@@ -1,19 +1,50 @@
-import { Activity, BarChart3, PieChart, Timer } from "lucide-react";
+import { Activity, BarChart3, BrainCircuit, PieChart, PowerOff, Timer } from "lucide-react";
 import {
     Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
 import { useCityData } from "../app/cityData";
+import { useIntegration } from "../app/useIntegration";
 import { chartColors, useTheme } from "../app/theme";
 import { titleCase } from "../app/incidents";
 import { Card, Empty, PageTitle } from "../components/ui";
 import { average, formatDuration, SEVERITY_ORDER } from "../recovery/recoveryModel";
 
 
+interface DowntimeRow {
+    asset_id: string;
+    name: string;
+    sector: string;
+    residents_served: number;
+    down_seconds: number;
+    backup_seconds: number;
+    resident_minutes: number;
+    down_now: boolean;
+}
+
+interface Results {
+    downtime: {
+        systems: DowntimeRow[];
+        total_down_seconds: number;
+        total_backup_seconds: number;
+        resident_minutes: number;
+        lowest_continuity: number | null;
+        continuity_now: number | null;
+    };
+    accuracy: {
+        model: { accuracy: number; attack_precision: number; attack_recall: number; validation: string; trained_on: string } | null;
+        gate: { incidents: number; confirmed: number; needs_verification: number; false_alarms_stopped: number; false_alarms_isolated: number };
+    };
+}
+
+const pct = (v?: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+
 const SEV_COLOR = { CRITICAL: "#DC2626", HIGH: "#EA580C", MEDIUM: "#D97706", LOW: "#94a3b8" };
 
 export default function Analytics() {
     const { city, incidents, alerts } = useCityData();
+    const { data: resultsData } = useIntegration<[Results]>(["results"]);
+    const results = resultsData?.[0];
     const c = chartColors(useTheme().theme);
     const tooltip = {
         contentStyle: { borderRadius: 10, border: `1px solid ${c.tooltipBorder}`, background: c.tooltipBg, color: c.text, fontSize: 12 },
@@ -53,6 +84,65 @@ export default function Analytics() {
                         <p className="text-xs text-slate-500">{label}</p>
                     </div>
                 ))}
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
+                <Card title="Service downtime" icon={<PowerOff size={18} />}>
+                    {!results ? <Empty text="Loading…" /> : (
+                        <>
+                            <div className="grid grid-cols-3 gap-3">
+                                <div><p className="text-xl font-bold text-ink">{formatDuration(results.downtime.total_down_seconds)}</p><p className="text-xs text-slate-500">Systems really down (sum)</p></div>
+                                <div><p className="text-xl font-bold text-recovery">{formatDuration(results.downtime.total_backup_seconds)}</p><p className="text-xs text-slate-500">Kept running on backup (downtime avoided)</p></div>
+                                <div><p className="text-xl font-bold text-ink">{results.downtime.resident_minutes.toLocaleString()}</p><p className="text-xs text-slate-500">Resident-minutes without service</p></div>
+                            </div>
+                            <p className="mt-3 text-xs text-slate-500">
+                                Lowest city continuity {results.downtime.lowest_continuity ?? "—"}%, now {results.downtime.continuity_now ?? "—"}%.
+                            </p>
+                            {results.downtime.systems.length === 0 ? <Empty text="No system has been down yet." /> : (
+                                <div className="mt-3 overflow-x-auto">
+                                    <table className="w-full text-sm">
+                                        <thead><tr className="text-left text-xs text-slate-500">
+                                            <th className="py-1 pr-3 font-medium">System</th>
+                                            <th className="py-1 pr-3 font-medium">Down</th>
+                                            <th className="py-1 pr-3 font-medium">On backup</th>
+                                            <th className="py-1 font-medium">Residents affected</th>
+                                        </tr></thead>
+                                        <tbody>
+                                            {results.downtime.systems.map(r => (
+                                                <tr key={r.asset_id} className="border-t border-slate-200">
+                                                    <td className="py-1.5 pr-3 text-ink">{r.name}{r.down_now && <span className="ml-2 text-xs font-semibold text-critical">down now</span>}</td>
+                                                    <td className="py-1.5 pr-3 tabular-nums">{r.down_seconds ? formatDuration(r.down_seconds) : "—"}</td>
+                                                    <td className="py-1.5 pr-3 tabular-nums">{r.backup_seconds ? formatDuration(r.backup_seconds) : "—"}</td>
+                                                    <td className="py-1.5 tabular-nums">{r.residents_served.toLocaleString()}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </Card>
+                <Card title="Detection accuracy" icon={<BrainCircuit size={18} />}>
+                    {!results ? <Empty text="Loading…" /> : (
+                        <>
+                            <div className="grid grid-cols-3 gap-3">
+                                <div><p className="text-xl font-bold text-ink">{pct(results.accuracy.model?.accuracy)}</p><p className="text-xs text-slate-500">ML model accuracy</p></div>
+                                <div><p className="text-xl font-bold text-ink">{pct(results.accuracy.model?.attack_precision)}</p><p className="text-xs text-slate-500">Attack precision</p></div>
+                                <div><p className="text-xl font-bold text-ink">{pct(results.accuracy.model?.attack_recall)}</p><p className="text-xs text-slate-500">Attacks caught (recall)</p></div>
+                            </div>
+                            {results.accuracy.model && (
+                                <p className="mt-2 text-xs text-slate-500">Measured on {results.accuracy.model.validation}.</p>
+                            )}
+                            <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">False-alarm gate, this session</p>
+                            <div className="mt-2 grid grid-cols-3 gap-3">
+                                <div><p className="text-xl font-bold text-ink">{results.accuracy.gate.confirmed}</p><p className="text-xs text-slate-500">Confirmed real</p></div>
+                                <div><p className="text-xl font-bold text-recovery">{results.accuracy.gate.false_alarms_stopped}</p><p className="text-xs text-slate-500">False alarms stopped before any isolation</p></div>
+                                <div><p className="text-xl font-bold text-ink">{results.accuracy.gate.needs_verification}</p><p className="text-xs text-slate-500">Still being verified</p></div>
+                            </div>
+                        </>
+                    )}
+                </Card>
             </div>
 
             <Card className="mt-5" title="City continuity over time" icon={<Activity size={18} />}>

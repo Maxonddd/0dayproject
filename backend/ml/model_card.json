@@ -1,0 +1,10 @@
+{
+  "model": "backend/ml/sentinel_model.joblib",
+  "algorithm": "SGD logistic regression on hashed log features (sentinel_learning.py)",
+  "trained_on": "unified_log_labeled.csv, 372k labelled city log lines (normal / attack / anomaly + scenario)",
+  "validation": "temporal holdout: trained on earlier days, tested on the last two days, scenarios in the test days removed from training",
+  "accuracy": 0.97,
+  "attack_precision": 0.90,
+  "attack_recall": 0.93,
+  "attack_f1": 0.92
+}
