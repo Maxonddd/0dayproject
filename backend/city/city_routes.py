@@ -344,18 +344,10 @@ async def contain_simulated_asset(
 ):
 
     ensure_simulation_enabled()
-
-    if simulation_city.registry.get_asset(asset_id) is None:
-        raise HTTPException(status_code=404, detail="Unknown city asset")
-
-    result = simulation_city.contain_asset(
-        asset_id,
-        approved=request.approved
+    raise HTTPException(
+        status_code=409,
+        detail="Approved response plan required"
     )
-
-    result["execution_mode"] = "SIMULATION"
-
-    return result
 
 
 @router.get("/simulation/assets/{asset_id}/recovery-execution")
@@ -381,27 +373,10 @@ async def recover_simulated_asset(
 ):
 
     ensure_simulation_enabled()
-
-    try:
-
-        result = simulation_city.recover_asset(
-            asset_id,
-            threat_removed=request.threat_removed,
-            integrity_verified=request.integrity_verified,
-            health_check_passed=request.health_check_passed,
-            approved=request.approved
-        )
-
-    except ValueError as error:
-
-        raise HTTPException(
-            status_code=404,
-            detail=str(error)
-        )
-
-    result["execution_mode"] = "SIMULATION"
-
-    return result
+    raise HTTPException(
+        status_code=409,
+        detail="Approved response plan required"
+    )
 
 
 @router.get("/simulation/recovery-priorities")
@@ -471,3 +446,412 @@ async def close_simulated_incident(
     result["execution_mode"] = "SIMULATION"
 
     return result
+
+
+
+# ==================================================
+# Scoped Asset Access - RBAC
+# ==================================================
+
+from backend.auth.auth_routes import (
+    get_current_user,
+    require_asset_permission,
+    ownership
+)
+
+from backend.auth.permissions import has_permission
+
+
+def scoped_asset_data(asset):
+    return {
+        "asset_id": asset.asset_id,
+        "name": asset.name,
+        "asset_type": asset.asset_type,
+        "criticality": asset.criticality,
+        "backup_available": asset.backup_available,
+        "backup_active": asset.backup_active,
+        "operational_status": asset.operational_status,
+        "security_status": asset.security_status,
+        "risk_score": asset.risk_score,
+        "isolated": asset.isolated
+    }
+
+
+def scoped_event_data(event):
+
+    return {
+        "event_id": event.event_id,
+        "asset_id": event.asset_id,
+        "incident_id": event.incident_id,
+        "event_type": event.event_type,
+        "timestamp": event.timestamp.isoformat(),
+        "risk_score": event.risk_score,
+        "risk_level": event.risk_level,
+        "details": event.details,
+        "risk_breakdown": getattr(
+            event, "risk_breakdown", {}
+        ),
+        "classification": getattr(
+            event, "classification", None
+        )
+    }
+
+
+@router.get("/my-assets")
+async def get_my_assets(
+    user: dict = Depends(get_current_user)
+):
+
+    if not has_permission(user["role"], "asset.read"):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied"
+        )
+
+    asset_ids = [
+        "IT-001",
+        "TRF-001",
+        "TRF-002",
+        "CAM-001",
+        "CAM-002",
+        "IOT-001",
+        "IOT-002",
+        "WTR-001"
+    ]
+
+    result = []
+
+    for asset_id in asset_ids:
+
+        if not ownership.can_access(
+            user["user_id"], asset_id
+        ):
+            continue
+
+        asset = city.registry.get_asset(asset_id)
+
+        if asset is not None:
+            result.append(scoped_asset_data(asset))
+
+    return {
+        "user_id": user["user_id"],
+        "role": user["role"],
+        "count": len(result),
+        "assets": result
+    }
+
+
+@router.get("/my-assets/{asset_id}")
+async def get_my_asset(
+    asset_id: str,
+    source: str = "REAL",
+    user: dict = Depends(
+        require_asset_permission("asset.read")
+    )
+):
+
+    if source == "SIMULATION":
+        ensure_simulation_enabled()
+        engine = simulation_city
+
+    elif source == "REAL":
+        engine = city
+
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid source"
+        )
+
+    asset = engine.registry.get_asset(asset_id)
+
+    if asset is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Unknown asset"
+        )
+
+    events = [
+        scoped_event_data(event)
+        for event in engine.correlator.events
+        if event.asset_id == asset_id
+    ]
+
+    incidents = {}
+
+    for event in events:
+
+        incident_id = event["incident_id"]
+
+        if incident_id is None:
+            continue
+
+        incidents.setdefault(
+            incident_id, []
+        ).append(event)
+
+    return {
+        "asset": scoped_asset_data(asset),
+        "source": source,
+        "events": events,
+        "incidents": [
+            {
+                "incident_id": incident_id,
+                "asset_id": asset_id,
+                "event_count": len(items),
+                "risk_score": max(
+                    item["risk_score"]
+                    for item in items
+                ),
+                "events": items
+            }
+            for incident_id, items in incidents.items()
+        ]
+    }
+
+
+# ==================================================
+# Asset Assistance
+# ==================================================
+
+from typing import Literal
+from contextlib import closing
+from backend.database.db_manager import DatabaseManager
+
+assistance_db = DatabaseManager()
+
+ASSISTANCE_PERMISSIONS = {
+    "REPORT": "incident.report",
+    "COMMENT": "incident.comment",
+    "RECOMMEND": "response.recommend"
+}
+
+
+class AssetAssistanceRequest(BaseModel):
+
+    action_type: Literal[
+        "REPORT", "COMMENT", "RECOMMEND"
+    ]
+
+    source: Literal[
+        "REAL", "SIMULATION"
+    ] = "REAL"
+
+    incident_id: str | None = Field(
+        default=None,
+        max_length=128
+    )
+
+    content: str = Field(
+        min_length=1,
+        max_length=2000
+    )
+
+
+@router.get("/my-assets/{asset_id}/assistance")
+async def get_asset_assistance(
+    asset_id: str,
+    source: Literal["REAL", "SIMULATION"] = "REAL",
+    user: dict = Depends(
+        require_asset_permission("asset.read")
+    )
+):
+
+    if source == "SIMULATION":
+        ensure_simulation_enabled()
+
+    if city.registry.get_asset(asset_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Unknown asset"
+        )
+
+    with closing(assistance_db.connect()) as conn:
+
+        conn.row_factory = __import__("sqlite3").Row
+
+        rows = conn.execute("""
+            SELECT id, user_id, asset_id,
+                   incident_id, source,
+                   action_type, content, created_at
+            FROM asset_assistance
+            WHERE asset_id = ? AND source = ?
+            ORDER BY id DESC
+            LIMIT 200
+        """, (asset_id, source)).fetchall()
+
+        return [dict(row) for row in rows]
+
+
+@router.post("/my-assets/{asset_id}/assistance")
+async def create_asset_assistance(
+    asset_id: str,
+    request: AssetAssistanceRequest,
+    user: dict = Depends(get_current_user)
+):
+
+    permission = ASSISTANCE_PERMISSIONS[
+        request.action_type
+    ]
+
+    if not ownership.can_access(
+        user["user_id"],
+        asset_id,
+        permission
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Asset assistance denied"
+        )
+
+    engine = city
+
+    if request.source == "SIMULATION":
+        ensure_simulation_enabled()
+        engine = simulation_city
+
+    if engine.registry.get_asset(asset_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Unknown asset"
+        )
+
+    if request.action_type in {"COMMENT", "RECOMMEND"}:
+        if not request.incident_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Incident ID required"
+            )
+
+    if request.incident_id:
+
+        events = engine.correlator.get_incidents().get(
+            request.incident_id, []
+        )
+
+        if not any(
+            event.asset_id == asset_id
+            for event in events
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail="Incident not found for this asset"
+            )
+
+    content = request.content.strip()
+
+    if not content:
+        raise HTTPException(
+            status_code=400,
+            detail="Content required"
+        )
+
+    with closing(assistance_db.connect()) as conn:
+
+        conn.execute("PRAGMA foreign_keys = ON")
+
+        with conn:
+
+            cursor = conn.execute("""
+                INSERT INTO asset_assistance (
+                    user_id,
+                    asset_id,
+                    incident_id,
+                    source,
+                    action_type,
+                    content
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                user["user_id"],
+                asset_id,
+                request.incident_id,
+                request.source,
+                request.action_type,
+                content
+            ))
+
+            record_id = cursor.lastrowid
+
+    return {
+        "id": record_id,
+        "asset_id": asset_id,
+        "action_type": request.action_type,
+        "status": "RECORDED"
+    }
+
+
+@router.get("/my-assets/{asset_id}/response-progress")
+async def get_asset_response_progress(
+    asset_id: str,
+    source: Literal["REAL", "SIMULATION"] = "REAL",
+    user: dict = Depends(
+        require_asset_permission("response.read")
+    )
+):
+    import json
+
+    if source == "SIMULATION":
+        ensure_simulation_enabled()
+
+    if city.registry.get_asset(asset_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Unknown asset"
+        )
+
+    with closing(assistance_db.connect()) as conn:
+        rows = conn.execute("""
+            SELECT plan_id, incident_id,
+                   status, created_at, payload
+            FROM response_plans
+            WHERE asset_id = ? AND source = ?
+            ORDER BY created_at DESC
+            LIMIT 100
+        """, (asset_id, source)).fetchall()
+
+    result = []
+
+    for row in rows:
+        payload = json.loads(row[4])
+        steps = payload.get("steps", [])
+
+        result.append({
+            "plan_id": row[0],
+            "incident_id": row[1],
+            "asset_id": asset_id,
+            "source": source,
+            "status": row[2],
+            "created_at": row[3],
+            "total_steps": len(steps),
+            "verified_steps": sum(
+                step.get("status") == "VERIFIED"
+                for step in steps
+            ),
+            "steps": [
+                {
+                    "action": step.get("action"),
+                    "status": step.get("status")
+                }
+                for step in steps
+            ]
+        })
+
+    return result
+
+
+@router.get("/assistance-inbox")
+def assistance_inbox(
+    analyst: dict = Depends(require_analyst)
+):
+    with closing(assistance_db.connect()) as conn:
+        conn.row_factory = __import__("sqlite3").Row
+        rows = conn.execute("""
+            SELECT id, user_id, asset_id, incident_id,
+                   source, action_type, content, created_at
+            FROM asset_assistance
+            ORDER BY id DESC
+            LIMIT 200
+        """).fetchall()
+
+    return [dict(row) for row in rows]

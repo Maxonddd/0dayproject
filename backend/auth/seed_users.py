@@ -62,14 +62,14 @@ def main():
         db,
         auth,
         "soc_admin",
-        "ANALYST"
+        "SOC_ANALYST"
     )
 
     create_account(
         db,
         auth,
         "employee_01",
-        "EMPLOYEE"
+        "ASSET_OPERATOR"
     )
 
     print("\n=== Account Setup Completed ===")

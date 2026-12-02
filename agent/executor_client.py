@@ -48,7 +48,12 @@ class ExecutorClient:
         if action.get("executor_id") != self.executor_id:
             raise RuntimeError("Action ownership mismatch")
 
-        if action.get("asset_id") != "IT-001":
+        if action.get("asset_id") not in {
+            "IT-001",
+            "CAM-001",
+            "CAM-002",
+            "IOT-002"
+        }:
             raise RuntimeError("Unauthorized asset")
 
         if action.get("status") != "RUNNING":

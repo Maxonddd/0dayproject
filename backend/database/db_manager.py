@@ -77,11 +77,69 @@ class DatabaseManager:
                 user_id TEXT PRIMARY KEY NOT NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL
-                    CHECK(role IN ('ANALYST', 'EMPLOYEE')),
+                    CHECK(role IN (
+                        'SYSTEM_ADMIN',
+                        'SOC_ANALYST',
+                        'ASSET_OPERATOR',
+                        'ASSET_OWNER'
+                    )),
                 created_at TEXT NOT NULL
             )
         """)
 
+
+
+        # Asset Assignments
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS asset_ownership (
+                user_id TEXT NOT NULL,
+                asset_id TEXT NOT NULL,
+                assigned_by TEXT NOT NULL,
+                assigned_at TEXT NOT NULL
+                    DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, asset_id),
+                FOREIGN KEY (user_id)
+                    REFERENCES users(user_id)
+                    ON DELETE CASCADE,
+                FOREIGN KEY (assigned_by)
+                    REFERENCES users(user_id)
+            )
+        """)
+
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_asset_ownership_asset
+            ON asset_ownership(asset_id)
+        """)
+
+        # Asset Assistance Records
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS asset_assistance (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                asset_id TEXT NOT NULL,
+                incident_id TEXT,
+                source TEXT NOT NULL CHECK(
+                    source IN ('REAL', 'SIMULATION')
+                ),
+                action_type TEXT NOT NULL CHECK(
+                    action_type IN (
+                        'REPORT', 'COMMENT', 'RECOMMEND'
+                    )
+                ),
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+                    DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id)
+                    REFERENCES users(user_id)
+            )
+        """)
+
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_asset_assistance_asset
+            ON asset_assistance(asset_id, source)
+        """)
 
         # Database Migration
         cursor.execute("PRAGMA table_info(events)")
@@ -352,7 +410,12 @@ class DatabaseManager:
         role
     ):
 
-        if role not in ("ANALYST", "EMPLOYEE"):
+        if role not in (
+            "SYSTEM_ADMIN",
+            "SOC_ANALYST",
+            "ASSET_OPERATOR",
+            "ASSET_OWNER"
+        ):
 
             raise ValueError("Invalid user role")
 

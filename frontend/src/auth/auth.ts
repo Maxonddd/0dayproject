@@ -1,4 +1,25 @@
-export type UserRole = 'ANALYST' | 'EMPLOYEE'
+export type UserRole =
+    | 'SYSTEM_ADMIN'
+    | 'SOC_ANALYST'
+    | 'ASSET_OPERATOR'
+    | 'ASSET_OWNER'
+
+export function isGlobalRole(role: UserRole): boolean {
+    return role === 'SYSTEM_ADMIN' || role === 'SOC_ANALYST'
+}
+
+export function isAssetRole(role: UserRole): boolean {
+    return role === 'ASSET_OPERATOR' || role === 'ASSET_OWNER'
+}
+
+export function isSystemAdmin(role: UserRole): boolean {
+    return role === 'SYSTEM_ADMIN'
+}
+
+export function canAssist(role: UserRole): boolean {
+    return isGlobalRole(role) || role === 'ASSET_OPERATOR'
+}
+
 
 export interface AuthUser {
     user_id: string

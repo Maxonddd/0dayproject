@@ -1,614 +1,385 @@
-import { useState, useEffect, useRef } from 'react'
-
-import {
-  ShieldCheck,
-  ShieldAlert,
-  Home,
-  Folder,
-  Building2,
-  Server,
-  Lock,
-  UserRound
-} from 'lucide-react'
-
+import { useEffect, useState } from 'react'
+import { ShieldCheck, Server, Activity } from 'lucide-react'
 import { authFetch } from '../auth/auth'
 import type { AuthUser } from '../auth/auth'
 
-
-interface EmployeeWorkspaceProps {
-  user: AuthUser
+interface Asset {
+  asset_id: string
+  name: string
+  asset_type: string
+  criticality: number
+  risk_score: number
+  operational_status: string
+  security_status: string
+  backup_available: boolean
+  backup_active: boolean
 }
 
-
-interface Permissions {
-  user_id: string
-  restricted: boolean
-  access_mode: string
-  allowed_resources: string[]
+interface AssetEvent {
+  event_id: string
+  event_type: string
+  timestamp: string
+  risk_score: number
+  classification: string
+  details: string
 }
 
-
-interface ResourceData {
-  title: string
-  content: string | string[]
+interface Incident {
+  incident_id: string
+  risk_score: number
 }
 
+interface AssetDetails {
+  asset: Asset
+  events: AssetEvent[]
+  incidents: Incident[]
+}
 
-const resources = [
-  {
-    id: 'HOME',
-    title: 'Home',
-    description: 'Your personal workspace',
-    icon: Home
-  },
-  {
-    id: 'PERSONAL_FILES',
-    title: 'Personal Files',
-    description: 'Your personal documents',
-    icon: Folder
-  },
-  {
-    id: 'COMPANY_FILES',
-    title: 'Company Files',
-    description: 'Sensitive organizational documents',
-    icon: Building2
-  },
-  {
-    id: 'INTERNAL_RESOURCES',
-    title: 'Internal Resources',
-    description: 'Internal organizational systems',
-    icon: Server
-  }
-]
+interface ResponsePlan {
+  plan_id: string
+  status: string
+  verified_steps: number
+  total_steps: number
+  steps: { action: string; status: string }[]
+}
 
+type Source = 'REAL' | 'SIMULATION'
+type Action = 'REPORT' | 'COMMENT' | 'RECOMMEND'
 
-function EmployeeWorkspace({
-  user
-}: EmployeeWorkspaceProps) {
-
-  const userId = user.user_id
-
-  const [permissions, setPermissions] =
-    useState<Permissions | null>(null)
-
-  const [resourceData, setResourceData] =
-    useState<ResourceData | null>(null)
-
-  const [selectedResource, setSelectedResource] =
-    useState<string | null>(null)
-
+export default function EmployeeWorkspace(
+  { user }: { user: AuthUser }
+) {
+  const [assets, setAssets] = useState<Asset[]>([])
+  const [selected, setSelected] = useState('')
+  const [source, setSource] = useState<Source>('REAL')
+  const [details, setDetails] = useState<AssetDetails | null>(null)
+  const [plans, setPlans] = useState<ResponsePlan[]>([])
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [content, setContent] = useState('')
+  const [incident, setIncident] = useState('')
+  const [action, setAction] = useState<Action>('REPORT')
+  const [sending, setSending] = useState(false)
 
-  const [connectionError, setConnectionError] =
-    useState(false)
-
-  const [loading, setLoading] = useState(false)
-
-  const requestRef = useRef<AbortController | null>(null)
-
-
-  // ==========================
-  // Refresh permissions
-  // ==========================
+  const operator = user.role === 'ASSET_OPERATOR'
 
   useEffect(() => {
-
     let active = true
     let pending = false
-
     const controller = new AbortController()
 
-    setPermissions(null)
-    setResourceData(null)
-    setSelectedResource(null)
-    setError('')
-
-    const loadPermissions = async () => {
-
+    const load = async () => {
       if (pending) return
-
       pending = true
 
       try {
+        const response = await authFetch('/api/city/my-assets', {
+          signal: controller.signal
+        })
 
-        const response = await authFetch(
-          `/api/users/${encodeURIComponent(userId)}/permissions`,
-          {
-            signal: controller.signal
-          }
+        if (!response.ok) throw new Error()
+
+        const data = await response.json()
+
+        if (data.user_id !== user.user_id) throw new Error()
+        if (!active) return
+
+        const list: Asset[] = data.assets
+        setAssets(list)
+
+        setSelected(previous =>
+          list.some(a => a.asset_id === previous)
+            ? previous
+            : list[0]?.asset_id || ''
         )
-
-        if (!response.ok) {
-          throw new Error('Failed to load permissions')
-        }
-
-        const data: Permissions = await response.json()
-
-        if (data.user_id !== userId) {
-          throw new Error('Invalid user identity')
-        }
-
-        if (!active) return
-
-        setPermissions(data)
-        setConnectionError(false)
-
       } catch {
-
-        if (!active) return
-
-        setPermissions(null)
-        setConnectionError(true)
-
+        if (active) {
+          setAssets([])
+          setSelected('')
+          setDetails(null)
+          setPlans([])
+        }
       } finally {
-
         pending = false
       }
     }
 
-    loadPermissions()
-
-    const interval = setInterval(
-      loadPermissions,
-      1000
-    )
+    load()
+    const timer = setInterval(load, 3000)
 
     return () => {
-
       active = false
-
       controller.abort()
-
-      requestRef.current?.abort()
-
-      clearInterval(interval)
+      clearInterval(timer)
     }
-
-  }, [userId])
-
-
-  // ==========================
-  // Handle permission revocation
-  // ==========================
+  }, [user.user_id])
 
   useEffect(() => {
+    setDetails(null)
+    setPlans([])
+    setIncident('')
+    setContent('')
+    setMessage('')
+    setError('')
 
-    if (
-      selectedResource &&
-      (
-        !permissions ||
-        !permissions.allowed_resources.includes(
-          selectedResource
-        )
-      )
-    ) {
+    if (!selected) return
 
-      requestRef.current?.abort()
-
-      setResourceData(null)
-
-      setError(
-        'Access unavailable or revoked by SentinelFlow.'
-      )
-    }
-
-  }, [permissions, selectedResource])
-
-
-  // ==========================
-  // Request protected resource
-  // ==========================
-
-  const accessResource = async (resource: string) => {
-
-    if (!permissions || loading) return
-
+    let active = true
+    let pending = false
     const controller = new AbortController()
 
-    requestRef.current?.abort()
+    const base = `/api/city/my-assets/${encodeURIComponent(selected)}`
 
-    requestRef.current = controller
+    const load = async () => {
+      if (pending) return
+      pending = true
 
-    setError('')
-    setResourceData(null)
-    setSelectedResource(resource)
-    setLoading(true)
+      try {
+        const [assetResponse, planResponse] = await Promise.all([
+          authFetch(`${base}?source=${source}`, {
+            signal: controller.signal
+          }),
+          authFetch(`${base}/response-progress?source=${source}`, {
+            signal: controller.signal
+          })
+        ])
+
+        if (!assetResponse.ok || !planResponse.ok) {
+          throw new Error()
+        }
+
+        const assetData = await assetResponse.json()
+        const planData = await planResponse.json()
+
+        if (!active) return
+
+        setDetails(assetData)
+        setPlans(planData)
+        setError('')
+      } catch {
+        if (active) {
+          setDetails(null)
+          setPlans([])
+          setError('Asset information unavailable or access denied.')
+        }
+      } finally {
+        pending = false
+      }
+    }
+
+    load()
+    const timer = setInterval(load, 2000)
+
+    return () => {
+      active = false
+      controller.abort()
+      clearInterval(timer)
+    }
+  }, [selected, source])
+
+  const submit = async () => {
+    if (!operator || !selected || !content.trim() || sending) return
+
+    setSending(true)
+    setMessage('')
 
     try {
-
       const response = await authFetch(
-        `/api/resources/${resource}?user_id=${encodeURIComponent(userId)}`,
+        `/api/city/my-assets/${encodeURIComponent(selected)}/assistance`,
         {
-          signal: controller.signal
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action_type: action,
+            source,
+            incident_id: incident || null,
+            content: content.trim()
+          })
         }
       )
 
-      if (controller.signal.aborted) return
+      if (!response.ok) throw new Error()
 
-      if (response.status === 403) {
-
-        setError(
-          'Access denied by SentinelFlow security policy.'
-        )
-
-        return
-      }
-
-      if (!response.ok) {
-
-        throw new Error('Resource unavailable')
-      }
-
-      const data = await response.json()
-
-      if (controller.signal.aborted) return
-
-      if (data.user_id !== userId) {
-
-        throw new Error('Invalid resource identity')
-      }
-
-      setResourceData(data.data)
-
+      setContent('')
+      setMessage('Assistance recorded successfully.')
     } catch {
-
-      if (!controller.signal.aborted) {
-
-        setError(
-          'Unable to access the requested resource.'
-        )
-      }
-
+      setMessage('Submission rejected or unavailable.')
     } finally {
-
-      if (requestRef.current === controller) {
-
-        requestRef.current = null
-
-        setLoading(false)
-      }
+      setSending(false)
     }
   }
 
+  const panel = 'rounded-xl border border-slate-700 bg-[#141d2d] p-5'
 
-  const restricted = permissions?.restricted === true
-
-  const visibleResource =
-    permissions?.user_id === userId &&
-    selectedResource !== null &&
-    permissions.allowed_resources.includes(
-      selectedResource
-    )
-      ? resourceData
-      : null
-
+  const visible = details?.asset.asset_id === selected &&
+    assets.some(a => a.asset_id === selected)
 
   return (
+    <main className="mx-auto max-w-7xl space-y-6 p-6">
 
-    <div className="min-h-screen bg-[#090e19] text-white">
-
-      {/* Header */}
-
-      <header className="border-b border-slate-800 px-8 py-5 flex flex-wrap items-center justify-between gap-4">
-
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-
-          <ShieldCheck
-            size={40}
-            className="text-cyan-400"
-          />
-
+          <ShieldCheck className="text-cyan-400" size={36} />
           <div>
-
-            <h1 className="text-2xl font-bold">
-              SentinelFlow
-            </h1>
-
-            <p className="text-sm text-slate-400">
-              Employee Workspace
+            <h1 className="text-2xl font-bold">My City Assets</h1>
+            <p className="text-slate-400">
+              {operator ? 'Asset Operator' : 'Asset Owner — Read Only'}
             </p>
-
           </div>
-
         </div>
 
-
-        {/* Authenticated Identity */}
-
-        <div className="flex items-center gap-3 bg-[#141d2d] border border-slate-700 rounded-lg px-4 py-3">
-
-          <UserRound className="text-cyan-400" />
-
-          <div>
-
-            <p className="font-semibold">
-              {userId}
-            </p>
-
-            <p className="text-xs text-slate-400">
-              Authenticated Identity
-            </p>
-
-          </div>
-
-          <Lock
-            size={17}
-            className="text-green-400 ml-3"
-          />
-
-        </div>
-
-      </header>
-
-
-      <main className="max-w-6xl mx-auto p-8">
-
-        <h2 className="text-3xl font-bold mb-2">
-
-          Welcome to your workspace
-
-        </h2>
-
-        <p className="text-slate-400 mb-8">
-
-          Your access is continuously monitored
-          by SentinelFlow.
-
-        </p>
-
-
-        {/* Security Status */}
-
-        <div
-          className={`border rounded-xl p-6 mb-8 flex items-center gap-5 ${
-            !permissions
-              ? 'border-slate-700 bg-slate-900'
-              : restricted
-                ? 'border-red-800 bg-red-950/30'
-                : 'border-green-800 bg-green-950/30'
-          }`}
+        <select
+          value={source}
+          onChange={e => setSource(e.target.value as Source)}
+          className="rounded-lg bg-slate-800 p-3"
         >
+          <option value="REAL">Real environment</option>
+          <option value="SIMULATION">Simulation</option>
+        </select>
+      </div>
 
-          {restricted || !permissions ? (
+      <div className="grid gap-4 md:grid-cols-3">
+        {assets.map(asset => (
+          <button
+            key={asset.asset_id}
+            onClick={() => setSelected(asset.asset_id)}
+            className={`${panel} text-left ${
+              selected === asset.asset_id ? 'ring-2 ring-cyan-400' : ''
+            }`}
+          >
+            <Server className="mb-3 text-cyan-400" />
+            <h2 className="font-bold">{asset.name}</h2>
+            <p className="text-slate-400">{asset.asset_id}</p>
+            <p>Criticality: {asset.criticality}/5</p>
+          </button>
+        ))}
+      </div>
 
-            <ShieldAlert
-              size={48}
-              className={
-                restricted
-                  ? 'text-red-400'
-                  : 'text-slate-400'
-              }
-            />
+      {!assets.length && (
+        <p className={panel}>No accessible assets.</p>
+      )}
 
-          ) : (
+      {error && <p className="text-red-400">{error}</p>}
 
-            <ShieldCheck
-              size={48}
-              className="text-green-400"
-            />
+      {visible && details && (
+        <>
+          <section className={panel}>
+            <h2 className="mb-4 text-xl font-bold">
+              {details.asset.name}
+            </h2>
 
-          )}
+            <div className="grid gap-4 md:grid-cols-4">
+              <div>Risk: {details.asset.risk_score}/100</div>
+              <div>Status: {details.asset.operational_status}</div>
+              <div>Security: {details.asset.security_status}</div>
+              <div>
+                Backup: {details.asset.backup_active
+                  ? 'ACTIVE'
+                  : details.asset.backup_available
+                    ? 'AVAILABLE'
+                    : 'UNAVAILABLE'}
+              </div>
+            </div>
+          </section>
 
-          <div>
+          <section className={panel}>
+            <h2 className="mb-4 text-xl font-bold">Asset Events</h2>
 
-            <h3
-              className={`text-xl font-bold ${
-                !permissions
-                  ? 'text-slate-400'
-                  : restricted
-                    ? 'text-red-400'
-                    : 'text-green-400'
-              }`}
-            >
+            {!details.events.length && <p>No recorded events.</p>}
 
-              {!permissions
-                ? connectionError
-                  ? 'Security Service Unavailable'
-                  : 'Checking Permissions...'
-                : restricted
-                  ? 'Restricted Access Mode'
-                  : 'Normal Access Mode'}
+            {[...details.events].reverse().slice(0, 50).map(event => (
+              <div key={event.event_id}
+                className="border-b border-slate-700 py-3">
+                <div className="flex justify-between gap-3">
+                  <b>{event.event_type}</b>
+                  <span>Risk {event.risk_score}</span>
+                </div>
+                <p className="text-cyan-400">{event.classification}</p>
+                <p className="text-sm text-slate-400">{event.timestamp}</p>
+                <p>{event.details}</p>
+              </div>
+            ))}
+          </section>
 
-            </h3>
+          <section className={panel}>
+            <h2 className="mb-4 flex gap-2 text-xl font-bold">
+              <Activity /> Response Progress
+            </h2>
 
-            <p className="text-slate-400 mt-1">
+            {!plans.length && <p>No response plans.</p>}
 
-              {!permissions
-                ? 'Resource access is unavailable.'
-                : restricted
-                  ? 'Suspicious activity was detected. Your access has been temporarily limited.'
-                  : 'Your organizational resources are available.'}
+            {plans.map(plan => (
+              <div key={plan.plan_id} className="mb-4 rounded-lg bg-slate-900 p-4">
+                <p className="font-bold">{plan.status}</p>
+                <p>{plan.verified_steps}/{plan.total_steps} verified</p>
 
-            </p>
+                <progress
+                  className="my-3 w-full"
+                  value={plan.verified_steps}
+                  max={plan.total_steps || 1}
+                />
 
-          </div>
+                {plan.steps.map((step, index) => (
+                  <p key={index} className="text-sm text-slate-300">
+                    {index + 1}. {step.action} — {step.status}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </section>
 
-        </div>
+          {operator && (
+            <section className={panel}>
+              <h2 className="mb-4 text-xl font-bold">Assist SOC</h2>
 
+              <select
+                value={action}
+                disabled={sending}
+                onChange={e => setAction(e.target.value as Action)}
+                className="mb-3 w-full rounded-lg bg-slate-800 p-3"
+              >
+                <option value="REPORT">Report an issue</option>
+                <option value="COMMENT">Incident comment</option>
+                <option value="RECOMMEND">Recommend a response</option>
+              </select>
 
-        {/* Resource Cards */}
+              <select
+                value={incident}
+                disabled={sending}
+                onChange={e => setIncident(e.target.value)}
+                className="mb-3 w-full rounded-lg bg-slate-800 p-3"
+              >
+                <option value="">Select incident</option>
+                {details.incidents.map(item => (
+                  <option key={item.incident_id} value={item.incident_id}>
+                    {item.incident_id} — Risk {item.risk_score}
+                  </option>
+                ))}
+              </select>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-
-          {resources.map((resource) => {
-
-            const Icon = resource.icon
-
-            const allowed =
-              permissions?.user_id === userId &&
-              permissions.allowed_resources.includes(
-                resource.id
-              )
-
-            return (
+              <textarea
+                value={content}
+                disabled={sending}
+                maxLength={2000}
+                onChange={e => setContent(e.target.value)}
+                className="w-full rounded-lg bg-slate-800 p-3"
+                placeholder="Describe your findings..."
+              />
 
               <button
-                key={resource.id}
-                disabled={!permissions || loading}
-                onClick={() =>
-                  accessResource(resource.id)
-                }
-                className={`text-left rounded-xl border p-6 transition disabled:opacity-50 ${
-                  allowed
-                    ? 'bg-[#141d2d] border-slate-700 hover:border-cyan-400'
-                    : 'bg-red-950/20 border-red-900 hover:border-red-500'
-                }`}
+                onClick={submit}
+                disabled={sending || !content.trim() ||
+                  (action !== 'REPORT' && !incident)}
+                className="mt-3 rounded-lg bg-cyan-700 px-5 py-3 disabled:opacity-40"
               >
-
-                <div className="flex items-center justify-between mb-5">
-
-                  <Icon
-                    size={40}
-                    className={
-                      allowed
-                        ? 'text-cyan-400'
-                        : 'text-red-400'
-                    }
-                  />
-
-                  {allowed ? (
-
-                    <ShieldCheck
-                      className="text-green-400"
-                    />
-
-                  ) : (
-
-                    <Lock
-                      className="text-red-400"
-                    />
-
-                  )}
-
-                </div>
-
-                <h3 className="text-xl font-bold">
-
-                  {resource.title}
-
-                </h3>
-
-                <p className="text-slate-400 text-sm mt-2">
-
-                  {resource.description}
-
-                </p>
-
-                <p
-                  className={`mt-4 text-sm font-bold ${
-                    allowed
-                      ? 'text-green-400'
-                      : 'text-red-400'
-                  }`}
-                >
-
-                  {allowed
-                    ? 'ACCESS AVAILABLE'
-                    : permissions
-                      ? 'ACCESS RESTRICTED'
-                      : 'ACCESS UNAVAILABLE'}
-
-                </p>
-
+                Submit to SOC
               </button>
 
-            )
-          })}
-
-        </div>
-
-
-        {/* Loading */}
-
-        {loading && (
-
-          <p className="text-slate-400 mt-6">
-
-            Loading resource...
-
-          </p>
-
-        )}
-
-
-        {/* Access Denied */}
-
-        {error && (
-
-          <div className="mt-8 border border-red-800 bg-red-950/30 rounded-xl p-6">
-
-            <div className="flex items-center gap-3">
-
-              <Lock className="text-red-400" />
-
-              <h3 className="text-xl font-bold text-red-400">
-
-                Access Unavailable
-
-              </h3>
-
-            </div>
-
-            <p className="text-slate-300 mt-3">
-
-              {error}
-
-            </p>
-
-          </div>
-
-        )}
-
-
-        {/* Resource Content */}
-
-        {visibleResource && (
-
-          <div className="mt-8 bg-[#141d2d] border border-slate-700 rounded-xl p-6">
-
-            <h3 className="text-xl font-bold text-cyan-400 mb-4">
-
-              {visibleResource.title}
-
-            </h3>
-
-            {Array.isArray(visibleResource.content) ? (
-
-              <div className="space-y-3">
-
-                {visibleResource.content.map((item) => (
-
-                  <div
-                    key={item}
-                    className="bg-[#090e19] border border-slate-800 rounded-lg p-4 flex items-center gap-3"
-                  >
-
-                    <Folder className="text-cyan-400" />
-
-                    {item}
-
-                  </div>
-
-                ))}
-
-              </div>
-
-            ) : (
-
-              <p>{visibleResource.content}</p>
-
-            )}
-
-          </div>
-
-        )}
-
-      </main>
-
-    </div>
-
+              <p className="mt-3">{message}</p>
+            </section>
+          )}
+        </>
+      )}
+    </main>
   )
 }
-
-
-export default EmployeeWorkspace

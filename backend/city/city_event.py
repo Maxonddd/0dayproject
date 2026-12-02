@@ -36,6 +36,9 @@ class CityEvent:
         self.risk_level = "LOW"
 
         self.incident_id = None
+        self.classification = "UNCERTAIN"
+        self.risk_breakdown = {}
+        self.decision = {}
 
     def to_dict(self):
 
@@ -50,5 +53,8 @@ class CityEvent:
             "timestamp": self.timestamp.isoformat(),
             "risk_score": self.risk_score,
             "risk_level": self.risk_level,
+            "classification": self.classification,
+            "risk_breakdown": self.risk_breakdown,
+            "decision": self.decision,
             "incident_id": self.incident_id
         }

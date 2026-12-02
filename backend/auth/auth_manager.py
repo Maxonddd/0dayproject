@@ -37,7 +37,12 @@ class AuthManager:
 
     def create_token(self, user_id, role):
 
-        if role not in ("ANALYST", "EMPLOYEE"):
+        if role not in (
+            "SYSTEM_ADMIN",
+            "SOC_ANALYST",
+            "ASSET_OPERATOR",
+            "ASSET_OWNER"
+        ):
             raise ValueError("Invalid user role")
 
         now = datetime.now(timezone.utc)
@@ -77,9 +82,11 @@ class AuthManager:
             )
 
             if payload["role"] not in (
-                "ANALYST",
-                "EMPLOYEE"
-            ):
+            "SYSTEM_ADMIN",
+            "SOC_ANALYST",
+            "ASSET_OPERATOR",
+            "ASSET_OWNER"
+        ):
                 return None
 
             return payload

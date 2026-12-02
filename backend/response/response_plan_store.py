@@ -95,6 +95,14 @@ class ResponsePlanStore:
 
         return payload
 
+    def validate_execution_scope(self, plan):
+
+        if plan["source"] not in self.queue.ALLOWED_SOURCES:
+            raise ValueError("Unauthorized execution source")
+
+        if plan["asset_id"] not in self.queue.LAB_ASSETS:
+            raise ValueError("Unauthorized asset")
+
     def save_plan(self, plan):
 
         if plan["status"] != "AWAITING_APPROVAL":
@@ -103,11 +111,7 @@ class ResponsePlanStore:
         if plan["approved_by"] is not None:
             raise ValueError("Plan must not be pre-approved")
 
-        if plan["source"] not in {"REAL", "SIMULATION"}:
-            raise ValueError("Invalid source")
-
-        if plan["asset_id"] != "IT-001":
-            raise ValueError("Unauthorized asset")
+        self.validate_execution_scope(plan)
 
         try:
 
@@ -179,7 +183,7 @@ class ResponsePlanStore:
 
         user = self.db.get_user(analyst_id)
 
-        if user is None or user["role"] != "ANALYST":
+        if user is None or user["role"] not in {"SOC_ANALYST", "SYSTEM_ADMIN"}:
             raise ValueError("Analyst privileges required")
 
         approved_at = datetime.now(
@@ -197,10 +201,13 @@ class ResponsePlanStore:
                         approved_at = ?
                     WHERE plan_id = ?
                     AND status = 'AWAITING_APPROVAL'
+                    AND source IN ('SIMULATION', 'REAL')
+                    AND asset_id IN (?, ?, ?, ?)
                 """, (
                     analyst_id,
                     approved_at,
-                    plan_id
+                    plan_id,
+                    *sorted(self.queue.LAB_ASSETS)
                 ))
 
                 if cursor.rowcount != 1:
@@ -235,11 +242,7 @@ class ResponsePlanStore:
 
                 plan = self.serialize(row)
 
-                if plan["asset_id"] not in self.queue.LAB_ASSETS:
-
-                    raise ValueError(
-                        "Unauthorized execution target"
-                    )
+                self.validate_execution_scope(plan)
 
                 steps = plan["steps"]
 
@@ -343,7 +346,7 @@ class ResponsePlanStore:
 
         user = self.db.get_user(analyst_id)
 
-        if user is None or user["role"] != "ANALYST":
+        if user is None or user["role"] not in {"SOC_ANALYST", "SYSTEM_ADMIN"}:
             raise ValueError("Analyst privileges required")
 
         with closing(self.connect()) as conn:
@@ -366,10 +369,7 @@ class ResponsePlanStore:
 
                 plan = self.serialize(row)
 
-                if plan["source"] != "SIMULATION":
-                    raise ValueError(
-                        "Real incident closure is not enabled"
-                    )
+                self.validate_execution_scope(plan)
 
                 if not plan["approved_by"] or not plan["approved_at"]:
                     raise ValueError("Missing initial approval")

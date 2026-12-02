@@ -1,3 +1,4 @@
+import ManagementPanel from './components/ManagementPanel'
 import UserInvestigation from './components/UserInvestigation'
 import SecurityAnalytics from './components/SecurityAnalytics'
 import EmployeeWorkspace from './components/EmployeeWorkspace'
@@ -8,6 +9,8 @@ import { useState, useEffect } from 'react'
 
 import {
   authFetch,
+  isGlobalRole,
+  isAssetRole,
   getCurrentUser,
   getToken,
   logout
@@ -119,7 +122,7 @@ function App() {
     window.history.replaceState(
       null,
       '',
-      authenticatedUser.role === 'ANALYST'
+      isGlobalRole(authenticatedUser.role)
         ? '/'
         : '/employee'
     )
@@ -225,7 +228,7 @@ function App() {
   }
 
 
-  if (user.role === 'EMPLOYEE') {
+  if (isAssetRole(user.role)) {
 
     return (
 
@@ -244,7 +247,7 @@ function App() {
               </p>
 
               <p className="text-xs text-slate-400">
-                Authenticated Employee
+                {user.role.replaceAll('_', ' ')}
               </p>
 
             </div>
@@ -272,11 +275,14 @@ function App() {
 
 
   return (
+    <>
+      <ManagementPanel user={user} />
     <AnalystShell
       userId={user.user_id}
       onLogout={handleLogout}
       socView={<SOCDashboard user={user} onLogout={handleLogout} />}
     />
+    </>
   )
 }
 
@@ -600,7 +606,7 @@ function SOCDashboard({
               </p>
 
               <p className="text-xs text-cyan-400">
-                SOC ANALYST
+                {user.role.replaceAll('_', ' ')}
               </p>
 
             </div>

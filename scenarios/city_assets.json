@@ -1,80 +1,80 @@
 [
-  {
-    "asset_id": "IT-001",
-    "name": "Municipal Core Server",
-    "asset_type": "MUNICIPAL_IT",
-    "criticality": 5,
-    "dependencies": [],
-    "backup_available": true
-  },
-  {
-    "asset_id": "TRF-001",
-    "name": "Traffic Control Center",
-    "asset_type": "TRAFFIC",
-    "criticality": 5,
-    "dependencies": [
-      "IT-001"
-    ],
-    "backup_available": true
-  },
-  {
-    "asset_id": "TRF-002",
-    "name": "Main Junction Controller",
-    "asset_type": "TRAFFIC",
-    "criticality": 5,
-    "dependencies": [
-      "TRF-001"
-    ],
-    "backup_available": true
-  },
-  {
-    "asset_id": "CAM-001",
-    "name": "CCTV Control Center",
-    "asset_type": "CCTV",
-    "criticality": 4,
-    "dependencies": [
-      "IT-001"
-    ],
-    "backup_available": false
-  },
-  {
-    "asset_id": "CAM-002",
-    "name": "Main Junction Camera",
-    "asset_type": "CCTV",
-    "criticality": 3,
-    "dependencies": [
-      "CAM-001"
-    ],
-    "backup_available": false
-  },
-  {
-    "asset_id": "IOT-001",
-    "name": "Municipal IoT Gateway",
-    "asset_type": "IOT",
-    "criticality": 4,
-    "dependencies": [
-      "IT-001"
-    ],
-    "backup_available": true
-  },
-  {
-    "asset_id": "IOT-002",
-    "name": "Environmental Sensor",
-    "asset_type": "IOT",
-    "criticality": 2,
-    "dependencies": [
-      "IOT-001"
-    ],
-    "backup_available": false
-  },
-  {
-    "asset_id": "WTR-001",
-    "name": "Water Control Center",
-    "asset_type": "WATER",
-    "criticality": 5,
-    "dependencies": [
-      "IT-001"
-    ],
-    "backup_available": true
-  }
+    {
+        "asset_id": "IT-001",
+        "name": "Municipal Core Server",
+        "asset_type": "MUNICIPAL_IT",
+        "criticality": 5,
+        "dependencies": [],
+        "backup_available": true
+    },
+    {
+        "asset_id": "TRF-001",
+        "name": "Traffic Control Center",
+        "asset_type": "TRAFFIC",
+        "criticality": 5,
+        "dependencies": [
+            "IT-001"
+        ],
+        "backup_available": true
+    },
+    {
+        "asset_id": "TRF-002",
+        "name": "Main Junction Controller",
+        "asset_type": "TRAFFIC",
+        "criticality": 5,
+        "dependencies": [
+            "TRF-001"
+        ],
+        "backup_available": true
+    },
+    {
+        "asset_id": "CAM-001",
+        "name": "CCTV Control Center",
+        "asset_type": "CCTV",
+        "criticality": 4,
+        "dependencies": [
+            "IT-001"
+        ],
+        "backup_available": true
+    },
+    {
+        "asset_id": "CAM-002",
+        "name": "Main Junction Camera",
+        "asset_type": "CCTV",
+        "criticality": 3,
+        "dependencies": [
+            "CAM-001"
+        ],
+        "backup_available": true
+    },
+    {
+        "asset_id": "IOT-001",
+        "name": "Municipal IoT Gateway",
+        "asset_type": "IOT",
+        "criticality": 4,
+        "dependencies": [
+            "IT-001"
+        ],
+        "backup_available": true
+    },
+    {
+        "asset_id": "IOT-002",
+        "name": "Environmental Sensor",
+        "asset_type": "IOT",
+        "criticality": 2,
+        "dependencies": [
+            "IOT-001"
+        ],
+        "backup_available": true
+    },
+    {
+        "asset_id": "WTR-001",
+        "name": "Water Control Center",
+        "asset_type": "WATER",
+        "criticality": 5,
+        "dependencies": [
+            "IT-001"
+        ],
+        "backup_available": true
+    }
 ]

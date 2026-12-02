@@ -41,6 +41,61 @@ def load_environment():
                 )
 
 
+def preflight(executor):
+
+    for asset_id, controller in executor.controllers.items():
+
+        verifier = executor.verifiers[asset_id]
+
+        if not verifier.verify_integrity():
+            raise RuntimeError(
+                f"{asset_id}: Integrity check failed"
+            )
+
+        for role in ("PRIMARY", "BACKUP"):
+
+            if controller.port_open(role):
+                raise RuntimeError(
+                    f"{asset_id}: {role} port occupied"
+                )
+
+        print(f"[PASS] {asset_id}: Preflight completed")
+
+
+def verify_initial_state(executor):
+
+    for asset_id, controller in executor.controllers.items():
+
+        status = controller.get_status()
+
+        if status["primary_healthy"] is not True:
+            raise RuntimeError(
+                f"{asset_id}: Primary unhealthy"
+            )
+
+        if status["backup_healthy"] is not False:
+            raise RuntimeError(
+                f"{asset_id}: Backup unexpectedly active"
+            )
+
+        if controller.port_open("BACKUP"):
+            raise RuntimeError(
+                f"{asset_id}: Backup port occupied"
+            )
+
+        if asset_id in executor.DATABASE_ASSETS:
+
+            if not controller.check_database("PRIMARY"):
+                raise RuntimeError(
+                    f"{asset_id}: Database unavailable"
+                )
+
+            print(f"[PASS] {asset_id}: Database available")
+
+        print(f"[PASS] {asset_id}: Primary healthy")
+        print(f"[PASS] {asset_id}: Backup inactive")
+
+
 def run_loop(worker, sleep=time.sleep):
 
     while not worker.halted:
@@ -88,7 +143,6 @@ def main():
         except BlockingIOError:
 
             print("[BLOCKED] Executor already running")
-
             return 1
 
         worker = AutomationWorker()
@@ -103,45 +157,38 @@ def main():
 
                 return 1
 
-            if "--initialize-lab" in sys.argv:
+            if "--initialize-lab" not in sys.argv:
 
-                for port in (9001, 9002):
+                print(
+                    "[BLOCKED] Explicit lab initialization required"
+                )
 
-                    with socket.socket(
-                        socket.AF_INET,
-                        socket.SOCK_STREAM
-                    ) as probe:
+                return 1
 
-                        probe.settimeout(2)
+            preflight(worker.executor)
 
-                        try:
-                            probe.bind(("127.0.0.1", port))
-                        except OSError:
-                            raise RuntimeError(
-                                f"Lab port {port} unavailable"
-                            )
+            try:
 
                 worker.executor.initialize()
 
-                status = worker.executor.controller.get_status()
+                verify_initial_state(worker.executor)
 
-                if (
-                    status["primary_healthy"] is not True
-                    or status["backup_healthy"] is not False
-                ):
-                    raise RuntimeError("Invalid initial lab state")
+            except Exception:
 
-                print("[PASS] Primary service healthy")
-                print("[PASS] Backup service inactive")
+                worker.executor.shutdown()
+                raise
 
-            else:
+            print(
+                "[PASS] All managed assets initialized"
+            )
 
-                print("[BLOCKED] Explicit lab initialization required")
-                return 1
+            print(
+                "[ONLINE] Sentinel Automation Worker"
+            )
 
-            print("[ONLINE] Sentinel Automation Worker")
-
-            print("[READY] Waiting for approved actions")
+            print(
+                "[READY] Waiting for approved actions"
+            )
 
             run_loop(worker)
 
@@ -159,7 +206,8 @@ def main():
 
             print(
                 "[HALTED]",
-                type(error).__name__
+                type(error).__name__,
+                str(error)
             )
 
             return 1
@@ -168,7 +216,7 @@ def main():
 
             worker.close()
 
-            print("[SAFE] Services left unchanged")
+            print("[SAFE] Worker closed")
 
 
 if __name__ == "__main__":

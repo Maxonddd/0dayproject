@@ -1,3 +1,4 @@
+from lab.database_recovery import restore_database
 from datetime import datetime, timezone
 from threading import Lock
 
@@ -5,23 +6,93 @@ from agent.service_controller import ServiceController
 from agent.threat_verifier import ThreatVerifier
 from agent.scenario_evidence import ScenarioEvidence
 
+from lab.database_sync import (
+    pause_sync,
+    resume_sync,
+    is_sync_paused
+)
+
 
 class ActionExecutor:
 
+    MANAGED_ASSETS = (
+        "IT-001",
+        "CAM-001",
+        "CAM-002",
+        "IOT-002"
+    )
+
+    DATABASE_ASSETS = {
+        "CAM-001",
+        "CAM-002",
+        "IOT-002"
+    }
+
     def __init__(self):
 
-        self.controller = ServiceController()
+        self.controllers = {
+            asset: ServiceController(asset)
+            for asset in self.MANAGED_ASSETS
+        }
+
+        self.verifiers = {
+            asset: ThreatVerifier(asset)
+            for asset in self.MANAGED_ASSETS
+        }
+
+        self.controller = self.controllers["IT-001"]
+        self.threat_verifier = self.verifiers["IT-001"]
+
         self.lock = Lock()
-        self.threat_verifier = ThreatVerifier()
         self.scenario_evidence = ScenarioEvidence()
 
     def initialize(self):
 
-        if not self.controller.start_service("PRIMARY"):
+        for asset_id, controller in self.controllers.items():
 
-            raise RuntimeError(
-                "Primary service failed to start"
-            )
+            if not self.verifiers[asset_id].verify_integrity():
+                raise RuntimeError(
+                    f"{asset_id}: Integrity verification failed"
+                )
+
+            if controller.port_open("PRIMARY"):
+                raise RuntimeError(
+                    f"{asset_id}: Primary port occupied"
+                )
+
+            if controller.port_open("BACKUP"):
+                raise RuntimeError(
+                    f"{asset_id}: Backup port occupied"
+                )
+
+        started = []
+
+        try:
+
+            for asset_id, controller in self.controllers.items():
+
+                started.append(controller)
+
+                if not controller.start_service("PRIMARY"):
+                    raise RuntimeError(
+                        f"{asset_id}: Primary startup failed"
+                    )
+
+                if asset_id in self.DATABASE_ASSETS:
+
+                    if not controller.check_database("PRIMARY"):
+                        raise RuntimeError(
+                            f"{asset_id}: Database unavailable"
+                        )
+
+                print(f"[READY] {asset_id} PRIMARY")
+
+        except Exception:
+
+            for controller in reversed(started):
+                controller.shutdown()
+
+            raise
 
     def execute(
         self,
@@ -31,29 +102,40 @@ class ActionExecutor:
         incident_id=None
     ):
 
-        if asset_id != "IT-001":
+        if asset_id not in self.MANAGED_ASSETS:
+            raise ValueError("Unauthorized asset")
 
+        if source not in {"REAL", "SIMULATION"}:
+            raise ValueError("Unsupported execution source")
+
+        if source == "REAL" and action not in {
+            "ACTIVATE_BACKUP_AND_ISOLATE",
+            "VERIFY_STATUS"
+        }:
             raise ValueError(
-                "Asset is not managed by this agent"
+                "Real recovery requires independent verification"
             )
 
         allowed_actions = {
 
-            "ACTIVATE_BACKUP_AND_ISOLATE": self.contain,
+            "ACTIVATE_BACKUP_AND_ISOLATE":
+                lambda: self.contain(asset_id),
 
-            "VERIFY_STATUS": self.verify,
+            "VERIFY_STATUS":
+                lambda: self.verify(asset_id),
 
-            "VERIFY_THREAT_REMOVAL": lambda: (
-                self.verify_threat(source, incident_id)
-            ),
+            "VERIFY_THREAT_REMOVAL":
+                lambda: self.verify_threat(
+                    source, incident_id, asset_id
+                ),
 
-            "RECOVER_ASSET": lambda: (
-                self.safe_recover(source, incident_id)
-            )
+            "RECOVER_ASSET":
+                lambda: self.safe_recover(
+                    source, incident_id, asset_id
+                )
         }
 
         if action not in allowed_actions:
-
             raise ValueError("Unsupported action")
 
         with self.lock:
@@ -77,12 +159,15 @@ class ActionExecutor:
             ).isoformat()
 
             result["service_status"] = (
-                self.controller.get_status()
+                self.controllers[asset_id].get_status()
             )
 
             return result
 
-    def contain(self):
+    def contain(self, asset_id="IT-001"):
+
+        controller = self.controllers[asset_id]
+        verifier = self.verifiers[asset_id]
 
         checks = {
             "backup_activated": False,
@@ -90,41 +175,80 @@ class ActionExecutor:
             "primary_isolated": False
         }
 
-        checks["backup_activated"] = (
-            self.controller.start_service("BACKUP")
-        )
-
-        checks["backup_verified"] = (
-            self.controller.check_health("BACKUP")
-        )
-
-        if not all([
-            checks["backup_activated"],
-            checks["backup_verified"]
-        ]):
+        if not verifier.verify_integrity():
 
             return {
                 "success": False,
-                "checks": checks,
-                "reason": "Backup unavailable"
+                "reason": "Service integrity check failed",
+                "checks": checks
             }
 
-        checks["primary_isolated"] = (
-            self.controller.stop_service("PRIMARY")
+        if asset_id in self.DATABASE_ASSETS:
+
+            checks["sync_paused"] = (
+                pause_sync(asset_id)
+                and is_sync_paused(asset_id)
+            )
+
+            if not checks["sync_paused"]:
+
+                return {
+                    "success": False,
+                    "checks": checks
+                }
+
+        checks["backup_activated"] = (
+            controller.start_service("BACKUP")
         )
 
         checks["backup_verified"] = (
-            self.controller.check_health("BACKUP")
+            controller.check_health("BACKUP")
         )
+
+        if asset_id in self.DATABASE_ASSETS:
+
+            checks["backup_database_verified"] = (
+                verifier.verify_backup_database()
+            )
+
+        if not all(
+            value for key, value in checks.items()
+            if key != "primary_isolated"
+        ):
+
+            return {
+                "success": False,
+                "reason": "Backup verification failed",
+                "checks": checks
+            }
+
+        checks["primary_isolated"] = (
+            controller.stop_service("PRIMARY")
+        )
+
+        checks["backup_verified"] = (
+            controller.check_health("BACKUP")
+        )
+
+        if asset_id in self.DATABASE_ASSETS:
+
+            checks["backup_database_verified"] = (
+                verifier.verify_backup_database()
+            )
 
         return {
             "success": all(checks.values()),
             "checks": checks
         }
 
-    def verify_threat(self, source, incident_id):
+    def verify_threat(
+        self,
+        source,
+        incident_id,
+        asset_id="IT-001"
+    ):
 
-        result = self.threat_verifier.verify()
+        result = self.verifiers[asset_id].verify()
 
         result["checks"]["scenario_finished"] = (
             source == "SIMULATION"
@@ -132,30 +256,44 @@ class ActionExecutor:
             and self.scenario_evidence.verify(incident_id)
         )
 
+        if asset_id in self.DATABASE_ASSETS:
+
+            result["checks"]["sync_paused"] = (
+                is_sync_paused(asset_id)
+            )
+
         result["success"] = all(
             result["checks"].values()
         )
 
         return result
 
-    def safe_recover(self, source, incident_id):
+    def safe_recover(
+        self,
+        source,
+        incident_id,
+        asset_id="IT-001"
+    ):
 
         verification = self.verify_threat(
             source,
-            incident_id
+            incident_id,
+            asset_id
         )
 
         if not verification["success"]:
-
             return {
                 "success": False,
                 "reason": "Recovery safety checks failed",
                 "checks": verification["checks"]
             }
 
-        return self.recover()
+        return self.recover(asset_id)
 
-    def recover(self):
+    def recover(self, asset_id="IT-001"):
+
+        controller = self.controllers[asset_id]
+        verifier = self.verifiers[asset_id]
 
         checks = {
             "primary_started": False,
@@ -163,45 +301,105 @@ class ActionExecutor:
             "backup_deactivated": False
         }
 
+        evidence = None
+
+        if asset_id in self.DATABASE_ASSETS:
+
+            if not is_sync_paused(asset_id):
+                raise RuntimeError("Sync must be paused")
+
+            if not verifier.verify_primary_offline():
+                raise RuntimeError("Primary still active")
+
+            if not verifier.verify_backup():
+                raise RuntimeError("Backup unavailable")
+
+            evidence = restore_database(asset_id)
+
+            checks["database_restored"] = (
+                evidence["success"]
+            )
+
+            checks["database_verified"] = False
+            checks["sync_resumed"] = False
+
+            if not checks["database_restored"]:
+                return {
+                    "success": False,
+                    "checks": checks
+                }
+
         checks["primary_started"] = (
-            self.controller.start_service("PRIMARY")
+            controller.start_service("PRIMARY")
         )
 
         checks["health_check_passed"] = (
-            self.controller.check_health("PRIMARY")
+            controller.check_health("PRIMARY")
         )
 
-        if not all([
-            checks["primary_started"],
-            checks["health_check_passed"]
-        ]):
+        if asset_id in self.DATABASE_ASSETS:
 
+            checks["database_verified"] = (
+                controller.check_database("PRIMARY")
+            )
+
+        if not all(
+            value for key, value in checks.items()
+            if key not in {
+                "backup_deactivated",
+                "sync_resumed"
+            }
+        ):
             return {
                 "success": False,
+                "reason": "Primary recovery failed",
                 "checks": checks,
-                "reason": "Primary recovery failed"
+                "evidence": evidence
             }
 
         checks["backup_deactivated"] = (
-            self.controller.stop_service("BACKUP")
+            controller.stop_service("BACKUP")
         )
 
         checks["health_check_passed"] = (
-            self.controller.check_health("PRIMARY")
+            controller.check_health("PRIMARY")
         )
+
+        if asset_id in self.DATABASE_ASSETS:
+
+            checks["database_verified"] = (
+                controller.check_database("PRIMARY")
+            )
+
+            if all(
+                value for key, value in checks.items()
+                if key != "sync_resumed"
+            ):
+
+                checks["sync_resumed"] = (
+                    resume_sync(asset_id)
+                    and not is_sync_paused(asset_id)
+                )
 
         return {
             "success": all(checks.values()),
-            "checks": checks
+            "checks": checks,
+            "evidence": evidence
         }
 
-    def verify(self):
+    def verify(self, asset_id="IT-001"):
 
         return {
             "success": True,
-            "checks": self.controller.get_status()
+            "checks": (
+                self.controllers[asset_id].get_status()
+            )
         }
 
     def shutdown(self):
 
-        self.controller.shutdown()
+        for controller in self.controllers.values():
+            controller.shutdown()
+
+        for verifier in self.verifiers.values():
+            verifier.close()

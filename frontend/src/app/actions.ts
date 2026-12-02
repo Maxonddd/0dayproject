@@ -33,42 +33,26 @@ async function post(url: string, body?: unknown) {
     return data;
 }
 
-const label = (s: unknown) => String(s ?? "").replaceAll("_", " ").toLowerCase();
 
-export async function containAsset(assetId: string, name: string): Promise<ActionResult> {
-    try {
-        const data = await post(`/api/city/simulation/assets/${encodeURIComponent(assetId)}/contain`, { approved: true });
-        return data.executed
-            ? { ok: true, text: `${name} contained (${label(data.action)}).` }
-            : { ok: false, text: `${name}: containment not executed (${label(data.action)}).` };
-    } catch (error) {
-        return { ok: false, text: (error as Error).message };
-    }
+
+export async function containAsset(
+    _assetId: string, name: string
+): Promise<ActionResult> {
+    window.location.hash = "#classic";
+    return {
+        ok: false,
+        text: `${name}: use the approved Response Plan Center.`
+    };
 }
 
-export async function recoverAsset(assetId: string, name: string, checks: RecoveryChecks): Promise<ActionResult> {
-    try {
-        const data = await post(`/api/city/simulation/assets/${encodeURIComponent(assetId)}/recover`, checks) as {
-            recovered?: boolean;
-            reason?: string;
-            missing_checks?: string[];
-            dependencies?: string[];
-            continuity_before?: { continuity_score: number };
-            continuity_after?: { continuity_score: number };
-            execution?: ExecutionStep[];
-        };
-        if (data.recovered) {
-            return {
-                ok: true,
-                text: `${name} restored. Continuity ${data.continuity_before?.continuity_score}% → ${data.continuity_after?.continuity_score}%.`,
-                execution: data.execution,
-            };
-        }
-        const extra = data.missing_checks?.join(", ") || data.dependencies?.join(", ") || "";
-        return { ok: false, text: `${name} not recovered: ${data.reason}${extra ? ` (${extra})` : ""}.`, execution: data.execution };
-    } catch (error) {
-        return { ok: false, text: (error as Error).message };
-    }
+export async function recoverAsset(
+    _assetId: string, name: string, _checks: RecoveryChecks
+): Promise<ActionResult> {
+    window.location.hash = "#classic";
+    return {
+        ok: false,
+        text: `${name}: recovery requires an approved response plan.`
+    };
 }
 
 export async function getExecutionPlan(assetId: string): Promise<ExecutionStep[]> {

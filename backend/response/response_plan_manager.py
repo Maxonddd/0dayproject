@@ -1,17 +1,20 @@
+from backend.city.city_decision_engine import CityDecisionEngine
 from uuid import uuid4
 from datetime import datetime, timezone
 
 
 class ResponsePlanManager:
 
-    ALLOWED_SOURCES = {
-        "REAL",
-        "SIMULATION"
-    }
+    ALLOWED_SOURCES = {"SIMULATION", "REAL"}
 
     LAB_ASSETS = {
-        "IT-001"
+        "IT-001",
+        "CAM-001",
+        "CAM-002",
+        "IOT-002"
     }
+
+    MIN_RESPONSE_RISK = 65
 
     def generate_plan(
         self,
@@ -22,7 +25,9 @@ class ResponsePlanManager:
     ):
 
         if source not in self.ALLOWED_SOURCES:
-            raise ValueError("Invalid event source")
+            raise ValueError(
+                "Unsupported response source"
+            )
 
         if asset_id not in self.LAB_ASSETS:
             raise ValueError("Asset is not authorized")
@@ -44,15 +49,38 @@ class ResponsePlanManager:
                 "Asset does not belong to incident"
             )
 
-        risk_score = max(
-            event.risk_score
-            for event in matching_events
+        asset = city.registry.get_asset(asset_id)
+
+        if asset is None:
+            raise ValueError("Unknown asset")
+
+        decision_engine = CityDecisionEngine()
+
+        eligible = []
+
+        for event in matching_events:
+
+            decision = decision_engine.evaluate(event, asset)
+
+            if (
+                decision["classification"] == "CYBER"
+                and decision["recommended_action"]
+                    == "REVIEW_CONTAINMENT"
+                and event.risk_score >= self.MIN_RESPONSE_RISK
+            ):
+                eligible.append((event, decision))
+
+        if not eligible:
+            raise ValueError(
+                "Insufficient cyber evidence for containment"
+            )
+
+        selected_event, decision = max(
+            eligible,
+            key=lambda item: item[0].risk_score
         )
 
-        if risk_score < 65:
-            raise ValueError(
-                "Incident requires investigation"
-            )
+        risk_score = selected_event.risk_score
 
         recommendation = (
             city.containment_engine.recommend_action(
@@ -114,6 +142,12 @@ class ResponsePlanManager:
             "asset_id": asset_id,
             "source": source,
             "risk_score": risk_score,
+            "classification": decision["classification"],
+            "decision": decision,
+            "evidence_event_id": selected_event.event_id,
+            "risk_breakdown": getattr(
+                selected_event, "risk_breakdown", {}
+            ),
             "recommendation": recommendation,
             "status": "AWAITING_APPROVAL",
             "approved_by": None,

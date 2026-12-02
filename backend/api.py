@@ -334,7 +334,11 @@ async def investigate_user(
 
         audit_logs = []
 
-        for log in db.load_audit_logs():
+        for log in (
+            db.load_audit_logs()
+            if analyst["role"] == "SYSTEM_ADMIN"
+            else []
+        ):
 
             if log["user_id"] == user_id:
                 audit_logs.append(log)
@@ -366,7 +370,7 @@ async def get_user_permissions(
 ):
 
     if (
-        current_user["role"] != "ANALYST"
+        current_user["role"] not in {"SOC_ANALYST", "SYSTEM_ADMIN"}
         and current_user["user_id"] != user_id
     ):
 
@@ -389,6 +393,16 @@ async def access_resource(
     user_id: str,
     employee: dict = Depends(require_employee)
 ):
+
+    raise HTTPException(
+        status_code=403,
+        detail="Legacy resource access disabled"
+    )
+
+    raise HTTPException(
+        status_code=403,
+        detail="Legacy resource access disabled"
+    )
 
     authenticated_user_id = employee["user_id"]
 
@@ -493,9 +507,11 @@ async def get_restricted_users(
 # Analyst Only
 # ==========================
 
+from backend.auth.auth_routes import require_system_admin
+
 @app.get("/audit-logs")
 async def get_audit_logs(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_system_admin)
 ):
 
     logs = db.load_audit_logs()
