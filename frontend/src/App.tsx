@@ -1,6 +1,7 @@
 import UserInvestigation from './components/UserInvestigation'
 import SecurityAnalytics from './components/SecurityAnalytics'
 import EmployeeWorkspace from './components/EmployeeWorkspace'
+import FieldWorkspace from './components/FieldWorkspace'
 import AnalystShell from './app/AnalystShell'
 import Login from './components/Login'
 
@@ -119,9 +120,9 @@ function App() {
     window.history.replaceState(
       null,
       '',
-      authenticatedUser.role === 'ANALYST'
-        ? '/'
-        : '/employee'
+      authenticatedUser.role === 'EMPLOYEE'
+        ? '/employee'
+        : '/'
     )
   }
 
@@ -225,6 +226,13 @@ function App() {
   }
 
 
+  // Field technician: phone-sized task app, nothing else
+  if (user.role === 'FIELD_TECH') {
+
+    return <FieldWorkspace user={user} onLogout={handleLogout} />
+  }
+
+
   if (user.role === 'EMPLOYEE') {
 
     return (
@@ -273,7 +281,7 @@ function App() {
 
   return (
     <AnalystShell
-      userId={user.user_id}
+      user={user}
       onLogout={handleLogout}
       socView={<SOCDashboard user={user} onLogout={handleLogout} />}
     />

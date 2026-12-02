@@ -115,6 +115,7 @@ export interface ExecutionResult {
     reason?: string | null;
     execution: ExecutionStep[];
     continuity_after?: number;
+    gated?: boolean;      // skipped: its incident is not verified yet (false-alarm gate)
 }
 
 export interface ExecutionRun {

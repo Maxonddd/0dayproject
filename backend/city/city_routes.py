@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from backend.city.city_engine import EnhancedCityEngine
 from backend.city.city_event import CityEvent
 
-from backend.auth.auth_routes import require_analyst
+from backend.auth.permissions import require_permission
 from backend.auth.agent_auth import require_agent
 from backend.auth.simulation_auth import require_simulation
 
@@ -38,6 +38,36 @@ class ContainmentRequest(BaseModel):
 
     approved: bool = False
 
+    # Act on an incident that is not verified yet (SOC commander only)
+    override_reason: str = Field(default="", max_length=500)
+
+
+def enforce_verification_gate(engine, asset_id, user, override_reason=""):
+    """False-alarm gate: no isolation for an incident that is not verified.
+
+    Raises 409 unless every open incident on the asset is CONFIRMED, or the
+    user may override and wrote why (the override is recorded)."""
+
+    from backend.auth.permissions import has_permission
+    from backend.city.city_verification import gate, gate_message
+
+    blocking = gate(engine, asset_id)
+
+    if not blocking:
+        return None
+
+    if override_reason.strip() and has_permission(user["role"], "gate:override"):
+        continuity = engine.get_continuity()
+        engine.monitoring.record_action(asset_id, "GATE_OVERRIDE", {
+            "executed": True,
+            "reason": f"{user['user_id']}: {override_reason.strip()}",
+            "continuity_before": continuity,
+            "continuity_after": continuity,
+        })
+        return {"overridden": True, "reason": override_reason.strip()}
+
+    raise HTTPException(status_code=409, detail=gate_message(asset_id, blocking))
+
 
 class RecoveryRequest(BaseModel):
 
@@ -49,7 +79,7 @@ class RecoveryRequest(BaseModel):
 
 @router.get("/status")
 async def get_city_status(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.get_city_status()
@@ -57,7 +87,7 @@ async def get_city_status(
 
 @router.get("/assets")
 async def get_assets(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.get_assets()
@@ -65,7 +95,7 @@ async def get_assets(
 
 @router.get("/events")
 async def get_events(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.get_events()
@@ -100,7 +130,7 @@ async def receive_city_event(
 
 @router.get("/incidents")
 async def get_incidents(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.get_incidents()
@@ -108,7 +138,7 @@ async def get_incidents(
 
 @router.get("/continuity")
 async def get_continuity(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.get_continuity()
@@ -117,7 +147,7 @@ async def get_continuity(
 @router.get("/assets/{asset_id}/recommendation")
 async def get_recommendation(
     asset_id: str,
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     try:
@@ -145,7 +175,7 @@ async def get_recommendation(
 async def contain_asset(
     asset_id: str,
     request: ContainmentRequest,
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("response:execute"))
 ):
 
     raise HTTPException(
@@ -158,7 +188,7 @@ async def contain_asset(
 async def recover_asset(
     asset_id: str,
     request: RecoveryRequest,
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("response:execute"))
 ):
 
     raise HTTPException(
@@ -169,7 +199,7 @@ async def recover_asset(
 
 @router.get("/recovery-records")
 async def get_recovery_records(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.get_recovery_records()
@@ -177,7 +207,7 @@ async def get_recovery_records(
 
 @router.get("/recovery-priorities")
 async def get_recovery_priorities(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.get_recovery_priorities()
@@ -185,7 +215,7 @@ async def get_recovery_priorities(
 
 @router.get("/recovery-plan")
 async def get_recovery_plan(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.get_recovery_plan()
@@ -228,7 +258,7 @@ async def receive_city_telemetry(
 
 @router.get("/continuity-history")
 async def get_continuity_history(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.monitoring.get_continuity_history()
@@ -236,7 +266,7 @@ async def get_continuity_history(
 
 @router.get("/action-history")
 async def get_action_history(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     return city.monitoring.get_action_history()
@@ -275,7 +305,7 @@ async def receive_simulated_city_event(
 
 @router.get("/simulation/status")
 async def get_simulated_city_status(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     if os.getenv("SIMULATION_ENABLED", "false").lower() != "true":
@@ -340,7 +370,7 @@ async def receive_simulated_city_telemetry(
 async def contain_simulated_asset(
     asset_id: str,
     request: ContainmentRequest,
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("response:execute"))
 ):
 
     ensure_simulation_enabled()
@@ -348,10 +378,19 @@ async def contain_simulated_asset(
     if simulation_city.registry.get_asset(asset_id) is None:
         raise HTTPException(status_code=404, detail="Unknown city asset")
 
+    override = None
+    if request.approved:
+        override = enforce_verification_gate(
+            simulation_city, asset_id, analyst, request.override_reason
+        )
+
     result = simulation_city.contain_asset(
         asset_id,
         approved=request.approved
     )
+
+    if override:
+        result["gate_override"] = override
 
     result["execution_mode"] = "SIMULATION"
 
@@ -361,7 +400,7 @@ async def contain_simulated_asset(
 @router.get("/simulation/assets/{asset_id}/recovery-execution")
 async def get_simulated_recovery_execution(
     asset_id: str,
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
     # Preview of the recovery execution steps for one asset.
 
@@ -377,7 +416,7 @@ async def get_simulated_recovery_execution(
 async def recover_simulated_asset(
     asset_id: str,
     request: RecoveryRequest,
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("response:execute"))
 ):
 
     ensure_simulation_enabled()
@@ -406,7 +445,7 @@ async def recover_simulated_asset(
 
 @router.get("/simulation/recovery-priorities")
 async def get_simulated_recovery_priorities(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     ensure_simulation_enabled()
@@ -416,7 +455,7 @@ async def get_simulated_recovery_priorities(
 
 @router.get("/simulation/recovery-plan")
 async def get_simulated_recovery_plan(
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     ensure_simulation_enabled()
@@ -451,7 +490,7 @@ def _close_incident(engine, incident_id, request, analyst):
 async def close_incident(
     incident_id: str,
     request: CloseIncidentRequest,
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("incident:close"))
 ):
 
     return _close_incident(city, incident_id, request, analyst)
@@ -461,7 +500,7 @@ async def close_incident(
 async def close_simulated_incident(
     incident_id: str,
     request: CloseIncidentRequest,
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("incident:close"))
 ):
 
     ensure_simulation_enabled()
@@ -521,7 +560,7 @@ async def reset_simulated_city_for_logs(
 @router.get("/simulation/logs")
 async def get_simulated_logs(
     limit: int = 150,
-    analyst: dict = Depends(require_analyst)
+    analyst: dict = Depends(require_permission("city:view"))
 ):
 
     ensure_simulation_enabled()

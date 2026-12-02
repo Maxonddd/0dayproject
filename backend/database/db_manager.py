@@ -77,10 +77,36 @@ class DatabaseManager:
                 user_id TEXT PRIMARY KEY NOT NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL
-                    CHECK(role IN ('ANALYST', 'EMPLOYEE')),
+                    CHECK(role IN ('ANALYST', 'OPERATOR', 'FIELD_TECH', 'MANAGER', 'EMPLOYEE')),
                 created_at TEXT NOT NULL
             )
         """)
+
+
+        # Migration: databases created before the OPERATOR / FIELD_TECH /
+        # MANAGER roles have a CHECK that allows only two roles. SQLite
+        # cannot change a CHECK, so rebuild the table keeping every user.
+        cursor.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'"
+        )
+        users_sql = (cursor.fetchone() or [""])[0] or ""
+
+        if "FIELD_TECH" not in users_sql:
+
+            cursor.execute("ALTER TABLE users RENAME TO users_old")
+            cursor.execute("""
+                CREATE TABLE users (
+                    user_id TEXT PRIMARY KEY NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    role TEXT NOT NULL
+                        CHECK(role IN ('ANALYST', 'OPERATOR', 'FIELD_TECH', 'MANAGER', 'EMPLOYEE')),
+                    created_at TEXT NOT NULL
+                )
+            """)
+            cursor.execute(
+                "INSERT INTO users SELECT user_id, password_hash, role, created_at FROM users_old"
+            )
+            cursor.execute("DROP TABLE users_old")
 
 
         # Database Migration
@@ -352,7 +378,9 @@ class DatabaseManager:
         role
     ):
 
-        if role not in ("ANALYST", "EMPLOYEE"):
+        from backend.auth.permissions import ROLES
+
+        if role not in ROLES:
 
             raise ValueError("Invalid user role")
 

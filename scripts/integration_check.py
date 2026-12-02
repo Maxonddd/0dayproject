@@ -72,6 +72,9 @@ def start_backend(tmp):
         "db = DatabaseManager(); db.initialize()\n"
         f"db.create_user({user!r}, AuthManager().hash_password({password!r}), 'ANALYST')\n"
     )
+    # one account per role, for the role / permission checks
+    for extra, role in (("it_operator", "OPERATOR"), ("it_field", "FIELD_TECH"), ("it_manager", "MANAGER")):
+        create_user += f"db.create_user({extra!r}, AuthManager().hash_password({password!r}), {role!r})\n"
     subprocess.run([sys.executable, "-c", create_user], cwd=ROOT, env=env, check=True)
 
     log = open(Path(tmp) / "backend.log", "w")
@@ -93,7 +96,7 @@ def start_backend(tmp):
     raise SystemExit("Backend did not start (log above)")
 
 
-def run(url, user, password, sim_key):
+def run(url, user, password, sim_key, role_password=None):
     s = requests.Session()
 
     print("\n1. Backend & auth")
@@ -241,6 +244,113 @@ def run(url, user, password, sim_key):
              f"{story['metrics']['time_to_detect']} s")
     s.post(url + "/integration/simulation/reset", timeout=5)
 
+    if role_password:
+        run_roles_and_gate(url, s, role_password, sim_key)
+
+
+def login_as(url, user, password):
+    session = requests.Session()
+    r = session.post(url + "/auth/login", json={"user_id": user, "password": password}, timeout=5)
+    if r.ok:
+        session.headers["Authorization"] = "Bearer " + r.json()["access_token"]
+    return session, r
+
+
+def run_roles_and_gate(url, s, password, sim_key):
+    sim = {"X-Simulation-Key": sim_key}
+
+    print("\n10. Roles: each user type has its own account and permissions")
+    op, r = login_as(url, "it_operator", password)
+    step("operator login", r.ok and r.json().get("role") == "OPERATOR", r.json().get("role_label", r.text) if r.ok else r.text)
+    field, r = login_as(url, "it_field", password)
+    step("field technician login", r.ok and r.json().get("role") == "FIELD_TECH", r.json().get("role_label", "") if r.ok else r.text)
+    mgr, r = login_as(url, "it_manager", password)
+    step("city manager login", r.ok and r.json().get("role") == "MANAGER", r.json().get("role_label", "") if r.ok else r.text)
+    step("operator sees the city", op.get(url + "/city/simulation/status", timeout=5).ok)
+    r = op.post(url + "/city/simulation/assets/IT-001/contain", json={"approved": True}, timeout=5)
+    step("operator cannot isolate (403)", r.status_code == 403, f"HTTP {r.status_code}")
+    r = field.get(url + "/city/simulation/status", timeout=5)
+    step("field technician cannot open the SOC dashboard (403)", r.status_code == 403, f"HTTP {r.status_code}")
+    step("field technician sees field tasks", field.get(url + "/integration/tasks", timeout=5).ok)
+    step("city manager sees the macro view", mgr.get(url + "/integration/city-overview", timeout=5).ok)
+    r = mgr.post(url + "/integration/maintenance", json={"asset_id": "CAM-002", "minutes": 5}, timeout=5)
+    step("city manager is read-only (403)", r.status_code == 403, f"HTTP {r.status_code}")
+
+    print("\n11. False-alarm gate: verify before acting")
+
+    def incident_on(asset_id):
+        city = s.get(url + "/city/simulation/status", timeout=5).json()
+        inc = next((i for i in city["incidents"] if asset_id in i["impact"]["observed_assets"]), None)
+        ver = next((v for v in city["verifications"] if inc and v["incident_id"] == inc["incident_id"]), None)
+        return inc, ver, city
+
+    # a) camera goes dark during planned maintenance -> likely false alarm
+    s.post(url + "/integration/simulation/reset", timeout=5)
+    r = op.post(url + "/integration/maintenance", json={"asset_id": "CAM-002", "minutes": 60,
+                                                         "note": "firmware upgrade by contractor"}, timeout=5)
+    step("operator declares maintenance on CAM-002", r.ok, r.text[:80] if not r.ok else "")
+    requests.post(url + "/integration/simulation/events/batch", headers=sim, json={"events": [
+        {"asset_id": "CAM-002", "event_type": "VIDEO_STREAM_LOST", "details": "stream dropped"}]}, timeout=5)
+    inc, ver, _ = incident_on("CAM-002")
+    step("alarm during maintenance is a likely false alarm", ver and ver["status"] == "LIKELY_FALSE_POSITIVE",
+         ver and f"{ver['status']}: {ver['why']}")
+    r = s.post(url + "/city/simulation/assets/CAM-002/contain", json={"approved": True}, timeout=5)
+    step("isolation blocked until verified (409)", r.status_code == 409, r.json().get("detail", "")[:90])
+    tasks = field.get(url + "/integration/tasks", timeout=5).json()["tasks"]
+    task = next((t for t in tasks if t["asset_id"] == "CAM-002" and t["kind"] == "VERIFY_ON_SITE"), None)
+    step("field check task created for the technician", task is not None, task and task["title"])
+    if task:
+        step("technician acknowledges", field.post(f"{url}/integration/tasks/{task['task_id']}/ack", timeout=5).ok)
+        r = field.post(f"{url}/integration/tasks/{task['task_id']}/complete",
+                       json={"result": "ALL_CLEAR", "note": "camera rebooting for the upgrade"}, timeout=5)
+        status = r.json()["verification"]["status"] if r.ok else r.text
+        step("technician reports all clear -> still a false alarm", status == "LIKELY_FALSE_POSITIVE", status)
+    r = s.post(f"{url}/city/simulation/incidents/{inc['incident_id']}/close",
+               json={"reason": "FALSE_POSITIVE", "note": "maintenance"}, timeout=5)
+    step("closed as false alarm without isolating anything", r.ok)
+
+    # b) water plant anomaly with no other evidence -> field check confirms it -> act
+    s.post(url + "/integration/simulation/reset", timeout=5)
+    requests.post(url + "/integration/simulation/events/batch", headers=sim, json={"events": [
+        {"asset_id": "WTR-001", "event_type": "INVALID_SIGNAL_STATE", "details": "chlorine setpoint out of range"},
+        {"asset_id": "WTR-001", "event_type": "TELEMETRY_ANOMALY", "details": "pressure jump"}]}, timeout=5)
+    inc, ver, _ = incident_on("WTR-001")
+    step("weak evidence needs verification", ver and ver["status"] == "NEEDS_VERIFICATION",
+         ver and f"{ver['status']} score {ver['score']}")
+    tasks = field.get(url + "/integration/tasks", timeout=5).json()["tasks"]
+    task = next((t for t in tasks if t["asset_id"] == "WTR-001" and t["kind"] == "VERIFY_ON_SITE"), None)
+    step("technician gets step-by-step instructions", task is not None and len(task["steps"]) >= 2,
+         task and task["steps"][0][:60])
+    if task:
+        r = field.post(f"{url}/integration/tasks/{task['task_id']}/complete",
+                       json={"result": "ISSUE_FOUND", "note": "manual sample: chlorine 4.8 mg/l"}, timeout=5)
+        status = r.json()["verification"]["status"] if r.ok else r.text
+        step("field report confirms the incident", status == "CONFIRMED", status)
+    r = s.post(url + "/city/simulation/assets/WTR-001/contain", json={"approved": True}, timeout=5)
+    step("isolation allowed once confirmed", r.ok and r.json().get("executed"), r.json().get("action", r.text)[:60])
+
+    # c) the commander can override the gate, with a recorded reason
+    s.post(url + "/integration/simulation/reset", timeout=5)
+    requests.post(url + "/integration/simulation/events/batch", headers=sim, json={"events": [
+        {"asset_id": "IOT-001", "event_type": "INVALID_SIGNAL_STATE", "details": "odd config"}]}, timeout=5)
+    r = op.post(url + "/integration/incidents/" + incident_on("IOT-001")[0]["incident_id"] + "/verify",
+                json={"status": "CONFIRMED", "note": "matches threat intel"}, timeout=5)
+    step("operator confirms an incident by hand", r.ok and r.json()["status"] == "CONFIRMED", r.text[:80] if not r.ok else "")
+    s.post(url + "/integration/simulation/reset", timeout=5)
+    requests.post(url + "/integration/simulation/events/batch", headers=sim, json={"events": [
+        {"asset_id": "IOT-001", "event_type": "UNAUTHORIZED_ACCESS", "details": "admin login"}]}, timeout=5)
+    r = s.post(url + "/city/simulation/assets/IOT-001/contain",
+               json={"approved": True, "override_reason": "active ransomware campaign in the region"}, timeout=5)
+    step("commander override is allowed and recorded", r.ok and r.json().get("gate_override"), r.text[:80] if not r.ok else "")
+
+    print("\n12. Macro view")
+    r = mgr.get(url + "/integration/city-overview", timeout=5)
+    view = r.json() if r.ok else {}
+    step("districts and sectors rolled up", len(view.get("districts", [])) >= 4 and len(view.get("sectors", [])) >= 5,
+         f"{len(view.get('districts', []))} districts, {len(view.get('sectors', []))} sectors")
+    step("residents affected estimated", "residents_affected" in view, f"{view.get('residents_affected')} of {view.get('residents_total')}")
+    s.post(url + "/integration/simulation/reset", timeout=5)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -260,7 +370,7 @@ def main():
             proc, url, user, password, sim_key, log = start_backend(tmp)
             print(f"  backend started at {url} (temporary database)")
             try:
-                run(url, user, password, sim_key)
+                run(url, user, password, sim_key, role_password=password)
             finally:
                 proc.terminate()
                 proc.wait(timeout=10)

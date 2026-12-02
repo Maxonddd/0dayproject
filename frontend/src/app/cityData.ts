@@ -39,6 +39,8 @@ export type Route =
     | { page: "logs" }
     | { page: "story"; id?: string }
     | { page: "soc" }
+    | { page: "citywide" }
+    | { page: "tasks" }
     | { page: "classic" };
 
 export function parseHash(hash: string): Route {
@@ -55,6 +57,8 @@ export function parseHash(hash: string): Route {
         case "logs": return { page: "logs" };
         case "story": return parts[1] ? { page: "story", id: decodeURIComponent(parts[1]) } : { page: "story" };
         case "soc": return { page: "soc" };
+        case "citywide": return { page: "citywide" };
+        case "tasks": return { page: "tasks" };
         case "classic": return { page: "classic" };
         default: return { page: "overview" };
     }
@@ -91,7 +95,9 @@ export interface NavSection {
 export const NAV_SECTIONS: NavSection[] = [
     {
         key: "overview", label: "Overview", hint: "The city right now",
-        home: { page: "overview" }, tabs: [], pages: ["overview"],
+        home: { page: "overview" },
+        tabs: [{ route: { page: "overview" }, label: "Live situation" }, { route: { page: "citywide" }, label: "City-wide view" }],
+        pages: ["overview", "citywide"],
     },
     {
         key: "detect", step: 1, label: "Detect", hint: "Alerts and live logs",
@@ -100,7 +106,7 @@ export const NAV_SECTIONS: NavSection[] = [
         pages: ["alerts", "logs"],
     },
     {
-        key: "assess", step: 2, label: "Assess", hint: "Attack or fault? Where from?",
+        key: "assess", step: 2, label: "Verify & Assess", hint: "Real or false alarm? Attack or fault?",
         home: { page: "open" },
         tabs: [
             { route: { page: "open" }, label: "Open incidents" },
@@ -115,9 +121,10 @@ export const NAV_SECTIONS: NavSection[] = [
         tabs: [
             { route: { page: "recovery" }, label: "Recovery queue" },
             { route: { page: "prioritization" }, label: "Recovery plan" },
+            { route: { page: "tasks" }, label: "Field tasks" },
             { route: { page: "monitoring" }, label: "System health" },
         ],
-        pages: ["recovery", "prioritization", "monitoring"],
+        pages: ["recovery", "prioritization", "tasks", "monitoring"],
     },
     {
         key: "results", step: 4, label: "Results", hint: "Detect, contain and recover times",

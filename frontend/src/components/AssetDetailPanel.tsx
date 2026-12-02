@@ -15,6 +15,7 @@ import { getExecutionPlan } from "../app/actions";
 import type { ExecutionStep } from "../app/actions";
 import { SEVERITY_BADGE, serviceLabel, STAGE_STYLE } from "../app/incidents";
 import RecoveryExecution from "./RecoveryExecution";
+import MaintenanceControl from "./MaintenanceControl";
 import { Badge, ProgressBar } from "./ui";
 import {
     assetPlace,
@@ -191,6 +192,7 @@ function PanelBody({
                 <div className={`mt-4 rounded-xl px-4 py-3 text-sm leading-relaxed ${style.cls}`}>
                     {summary.map((line, i) => <p key={i}>{line}</p>)}
                 </div>
+                <MaintenanceControl assetId={asset.asset_id} />
             </header>
 
             <div className="space-y-5 px-6 py-5">

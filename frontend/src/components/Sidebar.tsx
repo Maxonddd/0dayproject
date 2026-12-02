@@ -3,6 +3,7 @@ import { BarChart3, Bell, ChevronDown, LayoutDashboard, Search, ShieldCheck } fr
 
 import { hrefFor, MORE_LINKS, NAV_SECTIONS } from "../app/cityData";
 import type { Route } from "../app/cityData";
+import { useUser } from "../app/user";
 
 
 const ICONS: Record<string, typeof Bell> = {
@@ -21,7 +22,10 @@ export default function Sidebar({ current, openCount, alertCount }: {
     openCount: number;
     alertCount: number;
 }) {
-    const inMore = MORE_LINKS.some(l => l.route.page === current.page);
+    const role = useUser()?.role;
+    // the classic SOC dashboard is the commander's (user restrictions, audit log)
+    const links = MORE_LINKS.filter(l => l.route.page !== "soc" || role === "ANALYST");
+    const inMore = links.some(l => l.route.page === current.page);
     const [moreOpen, setMoreOpen] = useState(false);
     const showMore = moreOpen || inMore;
 
@@ -54,7 +58,7 @@ export default function Sidebar({ current, openCount, alertCount }: {
                     <span className="flex-1 text-left">More</span>
                     <ChevronDown size={14} className={`transition ${showMore ? "" : "-rotate-90"}`} />
                 </button>
-                {showMore && MORE_LINKS.map(l => (
+                {showMore && links.map(l => (
                     <a key={l.label} href={hrefFor(l.route)}
                         className={`block rounded-lg px-3 py-2 text-[13px] transition ${
                             current.page === l.route.page ? "bg-navy-light text-white" : "text-[#94a3b8] hover:bg-white/5 hover:text-white"

@@ -1,6 +1,20 @@
 from backend.city.city_asset import CityAsset
 
 
+# asset -> (district, site, residents who rely on it). City of ~250,000.
+SITE_INFO = {
+    "IT-001": ("Central", "City Hall data center", 250000),
+    "TRF-001": ("Central", "Traffic management center, City Hall", 180000),
+    "TRF-002": ("West", "Main St / Herzl junction", 45000),
+    "CAM-001": ("Central", "Municipal security center", 250000),
+    "CAM-002": ("West", "Main St / Herzl junction, pole 3", 45000),
+    "IOT-001": ("Central", "City Hall roof, comms room", 120000),
+    "IOT-002": ("North", "North Park air-quality station", 30000),
+    "WTR-001": ("East", "East water treatment plant", 250000),
+    "PWR-001": ("West", "West District substation", 60000),
+}
+
+
 class CityRegistry:
 
     def __init__(self):
@@ -105,6 +119,13 @@ class CityRegistry:
                 backup_available=True
             )
         )
+
+        for asset_id, (district, location, served) in SITE_INFO.items():
+            asset = self.assets.get(asset_id)
+            if asset is not None:
+                asset.district = district
+                asset.location = location
+                asset.residents_served = served
 
     def add_asset(self, asset):
 

@@ -16,6 +16,7 @@ import {
     formatDuration,
     stageOf,
 } from "../recovery/recoveryModel";
+import { useCan } from "../app/user";
 
 
 const STEP_STYLE: Record<string, string> = {
@@ -46,6 +47,7 @@ export function Playbook({ steps }: { steps: ReturnType<typeof buildIncidentPlay
 }
 
 export default function IncidentDetails({ id }: { id: string }) {
+    const can = useCan();
     const { city, incidents, backendOrder, refresh } = useCityData();
     const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
     const [closing, setClosing] = useState(false);
@@ -91,7 +93,7 @@ export default function IncidentDetails({ id }: { id: string }) {
                 right={<div className="flex gap-2">
                     <a href={hrefFor({ page: "story", id: inc.incident.incident_id })}
                         className="rounded-lg bg-recovery px-3 py-2 text-sm font-semibold text-white">Incident story</a>
-                    {inc.open && (
+                    {inc.open && can("incident:close") && (
                         <button onClick={() => setClosing(true)}
                             className="flex items-center gap-2 rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
                             <XCircle size={15} /> Close incident

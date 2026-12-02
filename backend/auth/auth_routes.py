@@ -16,6 +16,7 @@ from fastapi.security import (
 from pydantic import BaseModel, Field
 
 from backend.auth.auth_manager import AuthManager
+from backend.auth.permissions import ROLES, ROLE_LABELS, permissions_for
 from backend.database.db_manager import DatabaseManager
 
 
@@ -133,7 +134,9 @@ def login(
         "access_token": token,
         "token_type": "bearer",
         "user_id": user["user_id"],
-        "role": user["role"]
+        "role": user["role"],
+        "role_label": ROLE_LABELS.get(user["role"], user["role"]),
+        "permissions": permissions_for(user["role"])
     }
 
 
@@ -225,4 +228,21 @@ def get_profile(
     user: dict = Depends(get_current_user)
 ):
 
-    return user
+    return {
+        **user,
+        "role_label": ROLE_LABELS.get(user["role"], user["role"]),
+        "permissions": permissions_for(user["role"])
+    }
+
+
+@router.get("/roles")
+def get_roles():
+    """Public: which roles exist and what each one may do."""
+
+    return {
+        role: {
+            "label": ROLE_LABELS[role],
+            "permissions": permissions_for(role)
+        }
+        for role in ROLES
+    }

@@ -4,8 +4,9 @@ import { hrefFor } from "../app/cityData";
 import type { Theme } from "../app/theme";
 
 
-export default function Header({ userId, connected, updatedAt, alertCount, onLogout, theme, onToggleTheme }: {
+export default function Header({ userId, roleLabel, connected, updatedAt, alertCount, onLogout, theme, onToggleTheme }: {
     userId: string;
+    roleLabel?: string;
     connected: boolean;
     updatedAt: Date | null;
     alertCount: number;
@@ -53,7 +54,10 @@ export default function Header({ userId, connected, updatedAt, alertCount, onLog
                 </button>
                 <span className="flex items-center gap-2 border-l border-white/15 pl-3">
                     <UserRound size={18} className="text-sky-300" />
-                    {userId}
+                    <span className="leading-tight">
+                        <span className="block">{userId}</span>
+                        {roleLabel && <span className="block text-[11px] text-sky-300">{roleLabel}</span>}
+                    </span>
                 </span>
                 <button onClick={onLogout} className="flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 hover:bg-white/10">
                     <LogOut size={16} /> Logout

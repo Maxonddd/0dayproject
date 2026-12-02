@@ -1,8 +1,11 @@
-export type UserRole = 'ANALYST' | 'EMPLOYEE'
+// See backend/auth/permissions.py
+export type UserRole = 'ANALYST' | 'OPERATOR' | 'FIELD_TECH' | 'MANAGER' | 'EMPLOYEE'
 
 export interface AuthUser {
     user_id: string
     role: UserRole
+    role_label?: string
+    permissions?: string[]
 }
 
 interface LoginResponse extends AuthUser {
@@ -74,7 +77,9 @@ export async function login(
 
     return {
         user_id: data.user_id,
-        role: data.role
+        role: data.role,
+        role_label: data.role_label,
+        permissions: data.permissions
     }
 }
 

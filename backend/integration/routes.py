@@ -7,10 +7,10 @@ import os
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from backend.auth.auth_routes import require_analyst
+from backend.auth.permissions import require_permission
 from backend.auth.simulation_auth import require_simulation
 from backend.city.city_event import CityEvent
-from backend.city.city_routes import city, simulation_city
+from backend.city.city_routes import city, enforce_verification_gate, simulation_city
 from backend.integration.contracts import ALL_CONTRACTS, EventBatch
 from backend.integration.plugins import apply_plugins, plugins
 
@@ -39,7 +39,7 @@ async def get_contracts():
 
 
 @router.get("/status")
-async def get_integration_status(analyst: dict = Depends(require_analyst)):
+async def get_integration_status(analyst: dict = Depends(require_permission("city:view"))):
     """Which implementation is active in each plug-in slot, and engine sizes."""
     return {
         "plugins": plugins.describe(),
@@ -55,14 +55,14 @@ async def get_integration_status(analyst: dict = Depends(require_analyst)):
 
 
 @router.get("/recovery-queue")
-async def get_recovery_queue(mode: str = "simulation", analyst: dict = Depends(require_analyst)):
+async def get_recovery_queue(mode: str = "simulation", analyst: dict = Depends(require_permission("city:view"))):
     """Ordered recovery plan from the active RecoveryPrioritizer (role 1)."""
     engine = engine_for(mode)
     return [item.model_dump() for item in plugins.recovery_prioritizer.prioritize(engine)]
 
 
 @router.get("/health")
-async def get_health(mode: str = "simulation", analyst: dict = Depends(require_analyst)):
+async def get_health(mode: str = "simulation", analyst: dict = Depends(require_permission("city:view"))):
     """Per-asset health from the active HealthChecker (role 2)."""
     engine = engine_for(mode)
     return [item.model_dump() for item in plugins.health_checker.check(engine)]
@@ -111,7 +111,7 @@ async def ingest_simulated_batch(batch: EventBatch, simulation: bool = Depends(r
 
 
 @router.post("/simulation/reset")
-async def reset_simulation(analyst: dict = Depends(require_analyst)):
+async def reset_simulation(analyst: dict = Depends(require_permission("simulation:reset"))):
     """Put the simulated city back to its initial healthy state (for demos and tests)."""
     if not simulation_enabled():
         raise HTTPException(status_code=403, detail="Simulation disabled")
@@ -135,6 +135,8 @@ class ExecuteRequest(BaseModel):
     integrity_verified: bool = False
     health_check_passed: bool = False
     approved: bool = False
+    # Act on incidents that are not verified yet (SOC commander only)
+    override_reason: str = ""
 
 
 def _execute_one(engine, item):
@@ -148,7 +150,7 @@ def _execute_one(engine, item):
 
 
 @router.post("/simulation/execute")
-async def execute_recovery(request: ExecuteRequest, analyst: dict = Depends(require_analyst)):
+async def execute_recovery(request: ExecuteRequest, analyst: dict = Depends(require_permission("response:execute"))):
     engine = engine_for("simulation")
     checks = dict(
         threat_removed=request.threat_removed,
@@ -173,6 +175,19 @@ async def execute_recovery(request: ExecuteRequest, analyst: dict = Depends(requ
             break
         item = candidates[0]
         attempted.add(item.asset_id)
+        # False-alarm gate: do not isolate / restore systems of an incident
+        # that is not verified yet; the rest of the queue goes on.
+        try:
+            enforce_verification_gate(engine, item.asset_id, analyst, request.override_reason)
+        except HTTPException as blocked:
+            results.append({
+                "asset_id": item.asset_id, "rank": item.rank, "recovered": False,
+                "reason": "Not verified: " + blocked.detail, "execution": [],
+                "gated": True,
+            })
+            if request.asset_id:
+                break
+            continue
         if item.blocked_by:
             results.append({
                 "asset_id": item.asset_id, "rank": item.rank, "recovered": False,
@@ -220,7 +235,7 @@ def _stories(engine, mode):
 
 
 @router.get("/incident-stories")
-async def get_incident_stories(mode: str = "simulation", analyst: dict = Depends(require_analyst)):
+async def get_incident_stories(mode: str = "simulation", analyst: dict = Depends(require_permission("city:view"))):
     """Every incident's story plus MTTD / MTTC / MTTR across incidents."""
     from backend.city.city_incident_story import average_metrics
     engine = engine_for(mode)
@@ -229,9 +244,143 @@ async def get_incident_stories(mode: str = "simulation", analyst: dict = Depends
 
 
 @router.get("/incident-story/{incident_id}")
-async def get_incident_story(incident_id: str, mode: str = "simulation", analyst: dict = Depends(require_analyst)):
+async def get_incident_story(incident_id: str, mode: str = "simulation", analyst: dict = Depends(require_permission("city:view"))):
     engine = engine_for(mode)
     for story in _stories(engine, mode):
         if story["incident_id"] == incident_id:
             return story
     raise HTTPException(status_code=404, detail="Unknown incident")
+
+
+# ======================================================================
+# False-alarm gate: verify an incident is real before acting on it
+# ======================================================================
+
+class VerifyRequest(BaseModel):
+    status: str  # CONFIRMED or LIKELY_FALSE_POSITIVE
+    note: str = ""
+
+
+@router.get("/verifications")
+async def get_verifications(mode: str = "simulation", user: dict = Depends(require_permission("city:view"))):
+    """Per incident: confirmed / needs verification / likely false alarm, with the evidence."""
+    return list(engine_for(mode).get_verifications().values())
+
+
+@router.post("/incidents/{incident_id}/verify")
+async def verify_incident(incident_id: str, request: VerifyRequest, mode: str = "simulation",
+                          user: dict = Depends(require_permission("incident:verify"))):
+    engine = engine_for(mode)
+    try:
+        return engine.decide_verification(incident_id, request.status, user["user_id"], request.note)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown incident")
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+class MaintenanceRequest(BaseModel):
+    asset_id: str
+    minutes: int = 60  # 0 ends the window
+    note: str = ""
+
+
+@router.post("/maintenance")
+async def set_maintenance(request: MaintenanceRequest, mode: str = "simulation",
+                          user: dict = Depends(require_permission("maintenance:manage"))):
+    """Declare planned work on a system: alarms from it are treated as suspect."""
+    engine = engine_for(mode)
+    try:
+        window = engine.set_maintenance(request.asset_id, min(request.minutes, 24 * 60), request.note, user["user_id"])
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    return {"asset_id": request.asset_id, "maintenance": window}
+
+
+# ======================================================================
+# Field tasks: what the technician in the field has to do
+# ======================================================================
+
+class TaskRequest(BaseModel):
+    incident_id: str
+    asset_id: str
+    kind: str = "VERIFY_ON_SITE"
+    reason: str = ""
+    assignee: str | None = None
+
+
+class TaskResultRequest(BaseModel):
+    result: str  # ISSUE_FOUND or ALL_CLEAR
+    note: str = ""
+
+
+class TaskAssignRequest(BaseModel):
+    assignee: str | None = None
+
+
+def _task_or_404(fn, *args):
+    try:
+        return fn(*args)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown task")
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+
+
+@router.get("/tasks")
+async def get_tasks(mode: str = "simulation", user: dict = Depends(require_permission("tasks:view"))):
+    engine = engine_for(mode)
+    engine.get_verifications()  # creates the tasks the incidents call for
+    tasks = engine.task_board.all()
+    if user["role"] == "FIELD_TECH":
+        tasks = [t for t in tasks if t["assignee"] in (None, user["user_id"])]
+    return {"user_id": user["user_id"], "tasks": tasks}
+
+
+@router.post("/tasks")
+async def create_task(request: TaskRequest, mode: str = "simulation",
+                      user: dict = Depends(require_permission("tasks:assign"))):
+    engine = engine_for(mode)
+    try:
+        return engine.task_board.create(engine, request.incident_id, request.asset_id, request.kind,
+                                        reason=request.reason, created_by=user["user_id"],
+                                        assignee=request.assignee)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@router.post("/tasks/{task_id}/assign")
+async def assign_task(task_id: str, request: TaskAssignRequest, mode: str = "simulation",
+                      user: dict = Depends(require_permission("tasks:assign"))):
+    return _task_or_404(engine_for(mode).task_board.assign, task_id, request.assignee)
+
+
+@router.post("/tasks/{task_id}/ack")
+async def acknowledge_task(task_id: str, mode: str = "simulation",
+                           user: dict = Depends(require_permission("tasks:work"))):
+    return _task_or_404(engine_for(mode).task_board.acknowledge, task_id, user["user_id"])
+
+
+@router.post("/tasks/{task_id}/complete")
+async def complete_task(task_id: str, request: TaskResultRequest, mode: str = "simulation",
+                        user: dict = Depends(require_permission("tasks:work"))):
+    engine = engine_for(mode)
+    task = _task_or_404(engine.task_board.complete, task_id, user["user_id"], request.result, request.note)
+    # the report feeds straight back into the incident's verification
+    verification = engine.get_verifications().get(task["incident_id"])
+    return {"task": task, "verification": verification}
+
+
+# ======================================================================
+# Macro view: the whole city at a glance (districts, sectors, residents)
+# ======================================================================
+
+@router.get("/city-overview")
+async def get_city_overview(mode: str = "simulation", user: dict = Depends(require_permission("city:view"))):
+    from backend.city.city_overview import city_overview
+    engine = engine_for(mode)
+    pipeline = None
+    if mode == "simulation":
+        from backend.city.city_routes import simulation_logs
+        pipeline = simulation_logs
+    return city_overview(engine, pipeline)

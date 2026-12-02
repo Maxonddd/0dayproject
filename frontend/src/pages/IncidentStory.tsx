@@ -8,6 +8,9 @@ import { containAsset } from "../app/actions";
 import { hrefFor, useCityData } from "../app/cityData";
 import { useIntegration } from "../app/useIntegration";
 import CloseIncidentDialog from "../components/CloseIncidentDialog";
+import ControlLoop from "../components/ControlLoop";
+import VerificationCard from "../components/VerificationCard";
+import { useCan } from "../app/user";
 import ExecutionDialog from "../components/ExecutionDialog";
 import type { ExecutionTarget } from "../components/ExecutionDialog";
 import { Badge, Card, Empty, Notice, PageTitle } from "../components/ui";
@@ -77,6 +80,8 @@ export default function IncidentStory({ id }: { id?: string }) {
         || (b.times.detected || "").localeCompare(a.times.detected || ""));
     const story = stories.find(s => s.incident_id === id || view(s.incident_id)?.code === id) ?? ordered[0];
     const assetName = (a: string) => city?.assets.find(x => x.asset_id === a)?.name || a;
+    const can = useCan();
+    const verification = story && city?.verifications?.find(v => v.incident_id === story.incident_id);
 
     async function contain(assetId: string) {
         setBusy(assetId);
@@ -92,7 +97,7 @@ export default function IncidentStory({ id }: { id?: string }) {
                     <div className="flex gap-2">
                         <a href={hrefFor({ page: "incident", id: story.incident_id })}
                             className="rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Technical details</a>
-                        {view(story.incident_id)?.open && (
+                        {view(story.incident_id)?.open && can("incident:close") && (
                             <button onClick={() => setClosing(true)}
                                 className="rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Close incident</button>
                         )}
@@ -121,11 +126,26 @@ export default function IncidentStory({ id }: { id?: string }) {
             {!story ? (
                 <Card><Empty text="No incidents yet. Run the log-driven attack (python simulator/city_log_attack.py) to see the full story." /></Card>
             ) : (
+                <>
+                {view(story.incident_id) && (
+                    <div className="mb-5 space-y-5">
+                        <Card>
+                            <ControlLoop incident={view(story.incident_id)!.incident} verification={verification} tasks={city?.tasks ?? []} />
+                        </Card>
+                        {verification && (
+                            <VerificationCard verification={verification} tasks={city?.tasks ?? []}
+                                primaryAsset={[...story.affected].sort((a, b) => b.peak_risk - a.peak_risk)[0]?.asset_id ?? story.affected[0]?.asset_id}
+                                onChanged={n => { setNotice(n); refresh(); }} />
+                        )}
+                    </div>
+                )}
                 <StoryView story={story} code={view(story.incident_id)?.code} title={view(story.incident_id)?.title}
+                    canAct={can("response:execute")} verified={verification ? verification.can_act : true}
                     avg={avg} assetName={assetName} busy={busy} onContain={contain}
                     onRestore={(assetId) => setTarget(assetId
                         ? { assetId, label: assetName(assetId) }
                         : { assetId: null, label: "the whole recovery plan", order: story.restore.map(r => ({ asset_id: r.asset_id, name: r.name })) })} />
+                </>
             )}
 
             {target && <ExecutionDialog target={target} onClose={() => setTarget(null)} onDone={refresh} />}
@@ -138,8 +158,10 @@ export default function IncidentStory({ id }: { id?: string }) {
 }
 
 
-function StoryView({ story, code, title, avg, assetName, busy, onContain, onRestore }: {
+function StoryView({ story, code, title, avg, assetName, busy, onContain, onRestore, canAct, verified }: {
     story: Story;
+    canAct: boolean;
+    verified: boolean;
     code?: string;
     title?: string;
     avg?: Stories["metrics"];
@@ -282,6 +304,8 @@ function StoryView({ story, code, title, avg, assetName, busy, onContain, onRest
                                         <span className="text-xs text-slate-500">{i.action.replaceAll("_", " ").toLowerCase()}</span>
                                         <span className="ml-auto">
                                             {i.done ? <Badge className="bg-green-50 text-healthy">done</Badge>
+                                                : i.needed && !canAct ? <Badge className="bg-slate-100 text-slate-500">commander isolates</Badge>
+                                                : i.needed && !verified ? <Badge className="bg-amber-50 text-warning">verify first</Badge>
                                                 : i.needed ? (
                                                     <button onClick={() => onContain(i.asset_id)} disabled={busy !== null}
                                                         className="rounded-lg bg-high px-3 py-1 text-xs font-semibold text-white disabled:opacity-40">
@@ -298,7 +322,7 @@ function StoryView({ story, code, title, avg, assetName, busy, onContain, onRest
 
                 {/* 6. restore */}
                 <Card title="6. How to restore safely?" icon={<ShieldCheck size={18} />}
-                    right={!closed && (
+                    right={!closed && canAct && (
                         <button onClick={() => onRestore(null)} className="flex items-center gap-1.5 rounded-lg bg-recovery px-3 py-1.5 text-xs font-semibold text-white">
                             <PlayCircle size={14} /> Execute plan
                         </button>
@@ -311,7 +335,7 @@ function StoryView({ story, code, title, avg, assetName, busy, onContain, onRest
                                     <span className="font-semibold text-ink">{r.name}</span>
                                     {r.blocked_by.length > 0 && <Badge className="bg-amber-50 text-warning">after {r.blocked_by.join(", ")}</Badge>}
                                     <span className="ml-auto">
-                                        {r.done ? <Badge className="bg-green-50 text-healthy">restored</Badge> : (
+                                        {r.done ? <Badge className="bg-green-50 text-healthy">restored</Badge> : !canAct ? null : (
                                             <button onClick={() => onRestore(r.asset_id)} disabled={r.blocked_by.length > 0}
                                                 className="rounded-lg border border-recovery px-3 py-1 text-xs font-semibold text-recovery disabled:opacity-40">Execute</button>
                                         )}
