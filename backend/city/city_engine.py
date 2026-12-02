@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from backend.city.city_registry import CityRegistry
 from backend.city.city_detection_engine import CityDetectionEngine
@@ -291,6 +291,7 @@ class CityEngine:
 from backend.city.city_monitoring import CityMonitoring
 from backend.city.city_telemetry_engine import CityTelemetryEngine
 from backend.city.city_event import CityEvent
+from backend.city.city_tasks import TaskBoard
 
 
 class EnhancedCityEngine(CityEngine):
@@ -304,6 +305,17 @@ class EnhancedCityEngine(CityEngine):
 
         # Incidents an analyst closed by hand: incident_id -> closure
         self.incident_closures = {}
+
+        # False-alarm gate (backend/city/city_verification.py)
+        # incident_id -> {status, by, note, at} set by a person
+        self.verification_decisions = {}
+        # incident_id -> first time it counted as confirmed
+        self.first_confirmed = {}
+        # asset_id -> {until, note, by}: planned work, alarms there are suspect
+        self.maintenance_windows = {}
+
+        # Field tasks for technicians (backend/city/city_tasks.py)
+        self.task_board = TaskBoard()
 
         self.monitoring.record_continuity(
             self.get_continuity(),
@@ -545,9 +557,51 @@ class EnhancedCityEngine(CityEngine):
         return {**result, "closure": closure}
 
 
+    # ------------------------------------------------------------------
+    # Verification (false-alarm gate), field tasks, maintenance
+    # ------------------------------------------------------------------
+
+    def get_verifications(self):
+        from backend.city.city_verification import assess_all
+        verifications = assess_all(self)
+        self.task_board.sync(self, verifications)
+        return verifications
+
+    def decide_verification(self, incident_id, status, by, note=""):
+        if status not in ("CONFIRMED", "LIKELY_FALSE_POSITIVE"):
+            raise ValueError("status must be CONFIRMED or LIKELY_FALSE_POSITIVE")
+        if not any(i["incident_id"] == incident_id for i in CityEngine.get_incidents(self)):
+            raise KeyError(incident_id)
+        self.verification_decisions[incident_id] = {
+            "status": status, "by": by, "note": note[:500],
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        continuity = self.get_continuity()
+        self.monitoring.record_action(incident_id[:8], "VERIFY_" + status, {
+            "executed": True, "reason": f"{by}: {note}" if note else by,
+            "continuity_before": continuity, "continuity_after": continuity,
+        })
+        return self.get_verifications()[incident_id]
+
+    def set_maintenance(self, asset_id, minutes, note, by):
+        if self.registry.get_asset(asset_id) is None:
+            raise ValueError("Unknown city asset")
+        if minutes <= 0:
+            self.maintenance_windows.pop(asset_id, None)
+            return None
+        until = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+        self.maintenance_windows[asset_id] = {
+            "until": until.isoformat(), "note": note[:200], "by": by,
+        }
+        return self.maintenance_windows[asset_id]
+
     def get_city_status(self):
 
         result = super().get_city_status()
+
+        result["verifications"] = list(self.get_verifications().values())
+        result["tasks"] = self.task_board.all()
+        result["maintenance_windows"] = dict(self.maintenance_windows)
 
         result["continuity_history"] = (
             self.monitoring.get_continuity_history()

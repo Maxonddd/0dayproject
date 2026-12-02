@@ -19,6 +19,7 @@ import re
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from threading import RLock
+from time import perf_counter
 
 from backend.city.city_event import CityEvent
 
@@ -129,7 +130,10 @@ class CityLogPipeline:
                 "lines_unparsed": 0,
                 "detections": 0,
                 "by_host": defaultdict(int),
+                "processing_seconds": 0.0,
             }
+            # (time, lines) per ingested batch, for lines/second
+            self.batches = deque(maxlen=5000)
             # sliding windows: key -> deque[timestamps or tuples]
             self.windows = defaultdict(deque)
             # rule cooldowns: (rule, asset, src) -> last fire time
@@ -172,6 +176,7 @@ class CityLogPipeline:
 
             self._check_engine_reset()
 
+            started = perf_counter()
             triggered = []
 
             for raw in lines:
@@ -216,6 +221,9 @@ class CityLogPipeline:
                     triggered.append(result)
 
                 self.recent.append(entry)
+
+            self.stats["processing_seconds"] += perf_counter() - started
+            self.batches.append((now(), len(lines)))
 
             return {
                 "accepted": len(lines),
@@ -866,6 +874,21 @@ class CityLogPipeline:
     # ------------------------------------------------------------------
     # read side
     # ------------------------------------------------------------------
+
+    def throughput(self):
+        """Volume and speed of the log pipeline (for the macro view)."""
+        with self.lock:
+            self._check_engine_reset()
+            t = now()
+            last_minute = sum(n for at, n in self.batches if (t - at).total_seconds() <= 60)
+            busy = self.stats["processing_seconds"]
+            return {
+                "lines_received": self.stats["lines_received"],
+                "detections": self.stats["detections"],
+                "lines_per_second_now": round(last_minute / 60, 1),
+                "capacity_lines_per_second": round(self.stats["lines_received"] / busy) if busy > 0 else None,
+                "hosts": len(self.stats["by_host"]),
+            }
 
     def summary(self, limit=150):
 

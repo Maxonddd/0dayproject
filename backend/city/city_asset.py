@@ -1,6 +1,16 @@
 from datetime import datetime, timezone
 
 
+SECTORS = {
+    "MUNICIPAL_IT": "Municipal IT",
+    "TRAFFIC": "Transport",
+    "CCTV": "Public safety",
+    "IOT": "Environment",
+    "WATER": "Water",
+    "POWER": "Energy",
+}
+
+
 class CityAsset:
 
     def __init__(
@@ -26,6 +36,13 @@ class CityAsset:
 
         self.backup_available = backup_available
 
+        # City-wide (macro) view: where the system is, which service
+        # sector it belongs to, and roughly how many residents rely on it.
+        self.district = "Central"
+        self.sector = SECTORS.get(asset_type, "Other")
+        self.location = ""
+        self.residents_served = 0
+
         self.operational_status = "ONLINE"
         self.security_status = "NORMAL"
 
@@ -44,6 +61,10 @@ class CityAsset:
             "criticality": self.criticality,
             "dependencies": self.dependencies,
             "backup_available": self.backup_available,
+            "district": self.district,
+            "sector": self.sector,
+            "location": self.location,
+            "residents_served": self.residents_served,
             "backup_active": self.backup_active,
             "operational_status": self.operational_status,
             "security_status": self.security_status,

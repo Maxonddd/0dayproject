@@ -1,3 +1,4 @@
+from backend.auth.permissions import ROLES
 import os
 import jwt
 
@@ -37,7 +38,7 @@ class AuthManager:
 
     def create_token(self, user_id, role):
 
-        if role not in ("ANALYST", "EMPLOYEE"):
+        if role not in ROLES:
             raise ValueError("Invalid user role")
 
         now = datetime.now(timezone.utc)
@@ -76,10 +77,7 @@ class AuthManager:
                 }
             )
 
-            if payload["role"] not in (
-                "ANALYST",
-                "EMPLOYEE"
-            ):
+            if payload["role"] not in ROLES:
                 return None
 
             return payload

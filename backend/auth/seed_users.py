@@ -1,10 +1,21 @@
+import os
 from getpass import getpass
 
 from backend.auth.auth_manager import AuthManager
 from backend.database.db_manager import DatabaseManager
 
 
-def create_account(db, auth, user_id, role):
+# One account per role (see backend/auth/permissions.py)
+ACCOUNTS = [
+    ("soc_admin", "ANALYST"),        # SOC commander: full control
+    ("soc_operator", "OPERATOR"),    # SOC operator: investigate and verify
+    ("field_tech_01", "FIELD_TECH"), # field technician: field tasks only
+    ("city_manager", "MANAGER"),     # city manager: read-only macro view
+    ("employee_01", "EMPLOYEE"),
+]
+
+
+def create_account(db, auth, user_id, role, password=None):
 
     if db.user_exists(user_id):
 
@@ -14,7 +25,7 @@ def create_account(db, auth, user_id, role):
     print(f"\nCreating account: {user_id}")
     print(f"Role: {role}")
 
-    while True:
+    while password is None:
 
         password = getpass("Enter password: ")
 
@@ -31,6 +42,10 @@ def create_account(db, auth, user_id, role):
             continue
 
         break
+
+    if len(password) < 12:
+
+        raise SystemExit("Password must contain at least 12 characters")
 
     password_hash = auth.hash_password(password)
 
@@ -58,19 +73,13 @@ def main():
 
     print("\n=== SentinelFlow Account Setup ===")
 
-    create_account(
-        db,
-        auth,
-        "soc_admin",
-        "ANALYST"
-    )
+    # Non-interactive: SEED_PASSWORD=... python -m backend.auth.seed_users
+    # gives every missing account that password (handy for demos).
+    shared = os.getenv("SEED_PASSWORD")
 
-    create_account(
-        db,
-        auth,
-        "employee_01",
-        "EMPLOYEE"
-    )
+    for user_id, role in ACCOUNTS:
+
+        create_account(db, auth, user_id, role, password=shared)
 
     print("\n=== Account Setup Completed ===")
 
