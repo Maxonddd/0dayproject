@@ -18,7 +18,7 @@ export default function CityAssets() {
     return (
         <>
             <PageTitle title="City Assets" subtitle={`${city.assets.length} monitored systems across ${new Set(city.assets.map(a => a.asset_type)).size} services`} />
-            <Card title="City map" icon={<MapIcon size={18} />} right={<span className="text-xs text-slate-400">click a system to see everything about it</span>}>
+            <Card title="City Assets" icon={<MapIcon size={18} />} right={<span className="text-xs text-slate-400">click a system to see everything about it</span>}>
                 <RecoveryCityMap assets={city.assets} selected={selected} onSelect={setSelected} />
             </Card>
             <Card className="mt-5" title="All systems" icon={<Server size={18} />}>

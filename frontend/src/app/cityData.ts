@@ -136,7 +136,7 @@ export const NAV_SECTIONS: NavSection[] = [
 
 // Secondary views, kept under "More" in the sidebar.
 export const MORE_LINKS: { route: Route; label: string }[] = [
-    { route: { page: "assets" }, label: "City assets" },
+    { route: { page: "assets" }, label: "City Assets" },
     { route: { page: "soc" }, label: "SOC dashboard (classic)" },
     { route: { page: "classic" }, label: "Smart City Command Center" },
     { route: { page: "management" }, label: "Users & operator reports" },
