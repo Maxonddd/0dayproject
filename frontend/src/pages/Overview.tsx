@@ -92,7 +92,7 @@ export default function Overview() {
                     </div>
                 </Card>
 
-                <Card title="City Map" icon={<MapIcon size={18} />} className="xl:col-span-3"
+                <Card title="City Assets" icon={<MapIcon size={18} />} className="xl:col-span-3"
                     right={<a href="#/assets" className="text-sm font-medium text-recovery hover:underline">All assets →</a>}>
                     <RecoveryCityMap assets={city.assets} selected={selected} onSelect={setSelected} />
                 </Card>
