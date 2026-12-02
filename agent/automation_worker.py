@@ -10,10 +10,14 @@ class AutomationWorker:
     ALLOWED_STEPS = {
         1: "ACTIVATE_BACKUP_AND_ISOLATE",
         2: "VERIFY_STATUS",
-            3: "VERIFY_THREAT_REMOVAL",
-            4: "RECOVER_ASSET",
-            5: "VERIFY_STATUS"
+        3: "VERIFY_THREAT_REMOVAL",
+        4: "RECOVER_ASSET",
+        5: "VERIFY_STATUS"
     }
+
+    ALLOWED_ASSETS = frozenset(
+        ActionExecutor.MANAGED_ASSETS
+    )
 
     def __init__(
         self,
@@ -48,18 +52,41 @@ class AutomationWorker:
 
     def validate_action(self, action):
 
-        if action.get("asset_id") != "IT-001":
+        if not isinstance(action, dict):
+            raise ValueError("Invalid action format")
+
+        if action.get("asset_id") not in self.ALLOWED_ASSETS:
             raise ValueError("Unauthorized asset")
+
+        if action.get("source") not in {"REAL", "SIMULATION"}:
+            raise ValueError("Unauthorized execution source")
+
+        if action.get("source") == "REAL":
+            allowed = {
+                1: "ACTIVATE_BACKUP_AND_ISOLATE",
+                2: "VERIFY_STATUS"
+            }
+
+            if allowed.get(action.get("step_number")) != action.get("action"):
+                raise ValueError("Real recovery is not authorized")
 
         if action.get("status") != "RUNNING":
             raise ValueError("Invalid action status")
 
-        if not action.get("plan_id"):
-            raise ValueError("Missing response plan")
+        for field in (
+            "action_id",
+            "plan_id",
+            "incident_id"
+        ):
+            if not action.get(field):
+                raise ValueError(f"Missing {field}")
 
-        expected = self.ALLOWED_STEPS.get(
-            action.get("step_number")
-        )
+        step = action.get("step_number")
+
+        if type(step) is not int:
+            raise ValueError("Invalid step number")
+
+        expected = self.ALLOWED_STEPS.get(step)
 
         if expected is None:
             raise ValueError("Unsupported step")

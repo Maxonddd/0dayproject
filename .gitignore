@@ -32,3 +32,10 @@ simulator/lab_logs/
 !.env.example
 .venv-ml/
 !backend/ml/sentinel_model.joblib
+
+# SentinelFlow private data (from PR #14)
+*.db
+.env
+.venv/
+*.pyc
+lab/databases/

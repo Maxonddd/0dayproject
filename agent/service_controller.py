@@ -1,3 +1,5 @@
+import json
+import socket
 import subprocess
 import sys
 import time
@@ -8,17 +10,31 @@ from pathlib import Path
 
 class ServiceController:
 
-    def __init__(self):
+    def __init__(self, asset_id="IT-001"):
 
         self.root = Path(__file__).resolve().parents[1]
+        self.asset_id = asset_id
 
         self.service_path = (
             self.root / "lab" / "municipal_service.py"
         )
 
+        catalog_path = (
+            self.root / "lab" / "service_catalog.json"
+        )
+
+        catalog = json.loads(catalog_path.read_text())
+
+        if asset_id not in catalog:
+            raise ValueError(f"Unknown asset: {asset_id}")
+
+        self.config = catalog[asset_id]
+
+        self.host = "127.0.0.1"
+
         self.ports = {
-            "PRIMARY": 9001,
-            "BACKUP": 9002
+            "PRIMARY": self.config["primary_port"],
+            "BACKUP": self.config["backup_port"]
         }
 
         self.processes = {
@@ -26,32 +42,87 @@ class ServiceController:
             "BACKUP": None
         }
 
+        self.db_directory = (
+            self.root / "lab" / "databases" / asset_id
+        )
+
+        self.session = requests.Session()
+        self.session.trust_env = False
+
     def validate_role(self, role):
 
         if role not in self.ports:
             raise ValueError("Unknown service role")
 
+    def port_open(self, role):
+
+        self.validate_role(role)
+
+        with socket.socket(
+            socket.AF_INET,
+            socket.SOCK_STREAM
+        ) as sock:
+
+            sock.settimeout(2)
+
+            return sock.connect_ex(
+                (self.host, self.ports[role])
+            ) == 0
+
     def check_health(self, role):
 
         self.validate_role(role)
 
-        port = self.ports[role]
-
         try:
 
-            response = requests.get(
-                f"http://127.0.0.1:{port}/health",
-                timeout=2
+            response = self.session.get(
+                f"http://{self.host}:{self.ports[role]}/health",
+                timeout=2,
+                allow_redirects=False
             )
 
-            response.raise_for_status()
+            if response.status_code != 200:
+                return False
 
             data = response.json()
 
             return (
-                data.get("asset_id") == "IT-001"
+                data.get("asset_id") == self.asset_id
                 and data.get("role") == role
                 and data.get("status") == "HEALTHY"
+            )
+
+        except (requests.RequestException, ValueError):
+
+            return False
+
+    def check_database(self, role):
+
+        self.validate_role(role)
+
+        db_path = (
+            self.db_directory / f"{role.lower()}.db"
+        )
+
+        if not db_path.is_file():
+            return False
+
+        try:
+
+            response = self.session.get(
+                f"http://{self.host}:{self.ports[role]}/data",
+                timeout=3,
+                allow_redirects=False
+            )
+
+            if response.status_code != 200:
+                return False
+
+            data = response.json()
+
+            return (
+                data.get("asset_id") == self.asset_id
+                and data.get("role") == role
             )
 
         except (requests.RequestException, ValueError):
@@ -67,14 +138,18 @@ class ServiceController:
         if process is not None and process.poll() is None:
             return self.check_health(role)
 
-        if self.check_health(role):
+        if self.port_open(role):
+
             raise RuntimeError(
-                "Service already running outside agent control"
+                f"{self.asset_id} {role}: "
+                "Port occupied outside agent control"
             )
 
         process = subprocess.Popen([
             sys.executable,
             str(self.service_path),
+            "--asset-id",
+            self.asset_id,
             "--role",
             role,
             "--port",
@@ -119,12 +194,12 @@ class ServiceController:
 
         self.processes[role] = None
 
-        return not self.check_health(role)
+        return not self.port_open(role)
 
     def get_status(self):
 
         return {
-            "asset_id": "IT-001",
+            "asset_id": self.asset_id,
             "primary_healthy": self.check_health("PRIMARY"),
             "backup_healthy": self.check_health("BACKUP")
         }
@@ -135,3 +210,5 @@ class ServiceController:
 
             if self.processes[role] is not None:
                 self.stop_service(role)
+
+        self.session.close()

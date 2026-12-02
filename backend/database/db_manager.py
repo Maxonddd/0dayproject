@@ -77,37 +77,97 @@ class DatabaseManager:
                 user_id TEXT PRIMARY KEY NOT NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL
-                    CHECK(role IN ('ANALYST', 'OPERATOR', 'FIELD_TECH', 'MANAGER', 'EMPLOYEE')),
+                    CHECK(role IN ('ANALYST', 'OPERATOR', 'FIELD_TECH', 'MANAGER', 'EMPLOYEE', 'SYSTEM_ADMIN', 'ASSET_OPERATOR', 'ASSET_OWNER')),
                 created_at TEXT NOT NULL
             )
         """)
 
 
-        # Migration: databases created before the OPERATOR / FIELD_TECH /
-        # MANAGER roles have a CHECK that allows only two roles. SQLite
-        # cannot change a CHECK, so rebuild the table keeping every user.
+        # Migration: databases created before the newer roles (OPERATOR /
+        # FIELD_TECH / MANAGER, then SYSTEM_ADMIN / ASSET_OPERATOR /
+        # ASSET_OWNER) have a CHECK that allows fewer roles. SQLite cannot
+        # change a CHECK, so rebuild the table keeping every user.
+        # A database made by the first version of PR #14 used SOC_ANALYST
+        # for the SOC role; it is mapped to ANALYST.
         cursor.execute(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'"
         )
         users_sql = (cursor.fetchone() or [""])[0] or ""
 
-        if "FIELD_TECH" not in users_sql:
+        if "ASSET_OWNER" not in users_sql or "'ANALYST'" not in users_sql:
 
+            # Keep foreign keys in other tables pointing at "users".
+            cursor.execute("PRAGMA legacy_alter_table = ON")
             cursor.execute("ALTER TABLE users RENAME TO users_old")
             cursor.execute("""
                 CREATE TABLE users (
                     user_id TEXT PRIMARY KEY NOT NULL,
                     password_hash TEXT NOT NULL,
                     role TEXT NOT NULL
-                        CHECK(role IN ('ANALYST', 'OPERATOR', 'FIELD_TECH', 'MANAGER', 'EMPLOYEE')),
+                        CHECK(role IN ('ANALYST', 'OPERATOR', 'FIELD_TECH', 'MANAGER', 'EMPLOYEE', 'SYSTEM_ADMIN', 'ASSET_OPERATOR', 'ASSET_OWNER')),
                     created_at TEXT NOT NULL
                 )
             """)
             cursor.execute(
-                "INSERT INTO users SELECT user_id, password_hash, role, created_at FROM users_old"
+                "INSERT INTO users SELECT user_id, password_hash, "
+                "CASE role WHEN 'SOC_ANALYST' THEN 'ANALYST' ELSE role END, "
+                "created_at FROM users_old"
             )
             cursor.execute("DROP TABLE users_old")
+            cursor.execute("PRAGMA legacy_alter_table = OFF")
 
+
+        # Asset Assignments
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS asset_ownership (
+                user_id TEXT NOT NULL,
+                asset_id TEXT NOT NULL,
+                assigned_by TEXT NOT NULL,
+                assigned_at TEXT NOT NULL
+                    DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, asset_id),
+                FOREIGN KEY (user_id)
+                    REFERENCES users(user_id)
+                    ON DELETE CASCADE,
+                FOREIGN KEY (assigned_by)
+                    REFERENCES users(user_id)
+            )
+        """)
+
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_asset_ownership_asset
+            ON asset_ownership(asset_id)
+        """)
+
+        # Asset Assistance Records
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS asset_assistance (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                asset_id TEXT NOT NULL,
+                incident_id TEXT,
+                source TEXT NOT NULL CHECK(
+                    source IN ('REAL', 'SIMULATION')
+                ),
+                action_type TEXT NOT NULL CHECK(
+                    action_type IN (
+                        'REPORT', 'COMMENT', 'RECOMMEND'
+                    )
+                ),
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+                    DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id)
+                    REFERENCES users(user_id)
+            )
+        """)
+
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_asset_assistance_asset
+            ON asset_assistance(asset_id, source)
+        """)
 
         # Database Migration
         cursor.execute("PRAGMA table_info(events)")

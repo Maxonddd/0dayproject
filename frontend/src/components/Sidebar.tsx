@@ -22,9 +22,15 @@ export default function Sidebar({ current, openCount, alertCount }: {
     openCount: number;
     alertCount: number;
 }) {
-    const role = useUser()?.role;
-    // the classic SOC dashboard is the commander's (user restrictions, audit log)
-    const links = MORE_LINKS.filter(l => l.route.page !== "soc" || role === "ANALYST");
+    const user = useUser();
+    const role = user?.role;
+    const can = (p: string) => !!user?.permissions?.includes(p);
+    // the classic SOC dashboard is the commander's (user restrictions, audit log);
+    // users & operator reports need the admin or the SOC inbox permission
+    const links = MORE_LINKS.filter(l =>
+        l.route.page === "soc" ? role === "ANALYST" || role === "SYSTEM_ADMIN"
+            : l.route.page === "management" ? can("users:manage") || can("assistance:inbox")
+                : true);
     const inMore = links.some(l => l.route.page === current.page);
     const [moreOpen, setMoreOpen] = useState(false);
     const showMore = moreOpen || inMore;

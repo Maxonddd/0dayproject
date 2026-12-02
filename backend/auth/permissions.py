@@ -14,12 +14,32 @@ permission on every endpoint; the frontend only hides what a role cannot do.
   MANAGER     City manager / emergency management. Read-only city-wide
               (macro) view: continuity, incidents, tasks, results.
   EMPLOYEE    Municipal employee (existing SOC user-behaviour workspace).
+
+Added from PR #14 (Matan: asset ownership and system administration):
+
+  SYSTEM_ADMIN    System administrator. Everything the SOC commander can
+                  do, plus creating users, assigning systems to asset
+                  owners/operators and reading the audit log.
+  ASSET_OPERATOR  Operator of specific city systems (assigned by the admin).
+                  Sees only their own systems, and can report a problem,
+                  comment on an incident or recommend a response for them.
+  ASSET_OWNER     Owner of specific city systems. Read-only view of their
+                  own systems and of the response progress on them.
 """
 
 from fastapi import Depends, HTTPException
 
 
-ROLES = ("ANALYST", "OPERATOR", "FIELD_TECH", "MANAGER", "EMPLOYEE")
+ROLES = (
+    "ANALYST", "OPERATOR", "FIELD_TECH", "MANAGER", "EMPLOYEE",
+    "SYSTEM_ADMIN", "ASSET_OPERATOR", "ASSET_OWNER",
+)
+
+# Roles that see every city system (no per-asset assignment needed).
+GLOBAL_ROLES = {"ANALYST", "SYSTEM_ADMIN"}
+
+# Roles that see only the systems assigned to them (asset_ownership table).
+ASSET_SCOPED_ROLES = {"ASSET_OPERATOR", "ASSET_OWNER"}
 
 ROLE_LABELS = {
     "ANALYST": "SOC commander",
@@ -27,6 +47,9 @@ ROLE_LABELS = {
     "FIELD_TECH": "Field technician",
     "MANAGER": "City manager",
     "EMPLOYEE": "Municipal employee",
+    "SYSTEM_ADMIN": "System administrator",
+    "ASSET_OPERATOR": "Asset operator",
+    "ASSET_OWNER": "Asset owner",
 }
 
 # permission -> roles that hold it
@@ -51,7 +74,33 @@ PERMISSIONS = {
     "tasks:assign": {"ANALYST", "OPERATOR"},
     # acknowledge a task and report the result from the field
     "tasks:work": {"ANALYST", "FIELD_TECH"},
+
+    # --- per-asset access (PR #14). Global roles see every asset;
+    # ASSET_* roles only the assets assigned to them.
+    # read an asset, its events and incidents
+    "asset:read": {"ANALYST", "ASSET_OPERATOR", "ASSET_OWNER"},
+    # read the response-plan progress on an asset
+    "response:read": {"ANALYST", "ASSET_OPERATOR", "ASSET_OWNER"},
+    # report a problem on an asset
+    "incident:report": {"ANALYST", "ASSET_OPERATOR"},
+    # comment on an incident on an asset
+    "incident:comment": {"ANALYST", "ASSET_OPERATOR"},
+    # recommend a response for an incident on an asset
+    "response:recommend": {"ANALYST", "ASSET_OPERATOR"},
+    # read reports / comments / recommendations sent by asset operators
+    "assistance:inbox": {"ANALYST", "OPERATOR"},
+
+    # --- system administration (PR #14)
+    # create users and assign assets to asset owners / operators
+    "users:manage": {"SYSTEM_ADMIN"},
+    # read the full audit log
+    "audit:read": {"ANALYST", "SYSTEM_ADMIN"},
 }
+
+# The system administrator can do everything the SOC commander can.
+for _roles in PERMISSIONS.values():
+    if "ANALYST" in _roles:
+        _roles.add("SYSTEM_ADMIN")
 
 
 def permissions_for(role):

@@ -1,3 +1,4 @@
+import AssetWorkspace from './components/AssetWorkspace'
 import UserInvestigation from './components/UserInvestigation'
 import SecurityAnalytics from './components/SecurityAnalytics'
 import EmployeeWorkspace from './components/EmployeeWorkspace'
@@ -9,6 +10,7 @@ import { useState, useEffect } from 'react'
 
 import {
   authFetch,
+  isAssetRole,
   getCurrentUser,
   getToken,
   logout
@@ -120,7 +122,7 @@ function App() {
     window.history.replaceState(
       null,
       '',
-      authenticatedUser.role === 'EMPLOYEE'
+      authenticatedUser.role === 'EMPLOYEE' || isAssetRole(authenticatedUser.role)
         ? '/employee'
         : '/'
     )
@@ -233,7 +235,9 @@ function App() {
   }
 
 
-  if (user.role === 'EMPLOYEE') {
+  // Municipal employee (EMPLOYEE), or an asset owner / operator (PR #14)
+  // who sees only the city systems assigned to them.
+  if (user.role === 'EMPLOYEE' || isAssetRole(user.role)) {
 
     return (
 
@@ -252,7 +256,7 @@ function App() {
               </p>
 
               <p className="text-xs text-slate-400">
-                Authenticated Employee
+                {user.role_label ?? user.role.replaceAll('_', ' ')}
               </p>
 
             </div>
@@ -272,7 +276,9 @@ function App() {
 
         </div>
 
-        <EmployeeWorkspace user={user} />
+        {isAssetRole(user.role)
+          ? <AssetWorkspace user={user} />
+          : <EmployeeWorkspace user={user} />}
 
       </div>
     )
@@ -608,7 +614,7 @@ function SOCDashboard({
               </p>
 
               <p className="text-xs text-cyan-400">
-                SOC ANALYST
+                {user.role_label ?? user.role.replaceAll('_', ' ')}
               </p>
 
             </div>

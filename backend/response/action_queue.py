@@ -12,10 +12,7 @@ from backend.database.db_manager import DatabaseManager
 
 class ActionQueue:
 
-    ALLOWED_SOURCES = {
-        "REAL",
-        "SIMULATION"
-    }
+    ALLOWED_SOURCES = {"SIMULATION", "REAL"}
 
     ALLOWED_ACTIONS = {
         "ACTIVATE_BACKUP_AND_ISOLATE",
@@ -25,7 +22,16 @@ class ActionQueue:
     }
 
     LAB_ASSETS = {
-        "IT-001"
+        "IT-001",
+        "CAM-001",
+        "CAM-002",
+        "IOT-002"
+    }
+
+    DATABASE_ASSETS = {
+        "CAM-001",
+        "CAM-002",
+        "IOT-002"
     }
 
     def __init__(self, db=None):
@@ -374,7 +380,7 @@ class ActionQueue:
 
         user = self.db.get_user(analyst_id)
 
-        if user is None or user["role"] != "ANALYST":
+        if user is None or user["role"] not in {"ANALYST", "SYSTEM_ADMIN"}:
             raise ValueError("Analyst privileges required")
 
         with closing(self.connect()) as conn:
@@ -406,7 +412,7 @@ class ActionQueue:
 
         user = self.db.get_user(analyst_id)
 
-        if user is None or user["role"] != "ANALYST":
+        if user is None or user["role"] not in {"ANALYST", "SYSTEM_ADMIN"}:
             raise ValueError("Analyst privileges required")
 
         with closing(self.connect()) as conn:
@@ -468,6 +474,9 @@ class ActionQueue:
 
                 action = self.serialize(row)
 
+                if action["source"] not in self.ALLOWED_SOURCES:
+                    raise ValueError("Unauthorized execution source")
+
                 if action["asset_id"] not in self.LAB_ASSETS:
                     raise ValueError("Unauthorized execution target")
 
@@ -512,6 +521,12 @@ class ActionQueue:
 
     def validate_result(self, action, result):
 
+        if action.get("source") not in self.ALLOWED_SOURCES:
+            return False
+
+        if action.get("asset_id") not in self.LAB_ASSETS:
+            return False
+
         if not isinstance(result, dict):
             return False
 
@@ -535,6 +550,34 @@ class ActionQueue:
 
         if status.get("asset_id") != action["asset_id"]:
             return False
+
+        if action["asset_id"] in self.DATABASE_ASSETS:
+
+            required_checks = {
+                "ACTIVATE_BACKUP_AND_ISOLATE": (
+                    "sync_paused",
+                    "backup_database_verified"
+                ),
+                "VERIFY_THREAT_REMOVAL": (
+                    "sync_paused",
+                    "backup_database_verified"
+                ),
+                "RECOVER_ASSET": (
+                    "database_restored",
+                    "database_verified",
+                    "sync_resumed"
+                )
+            }
+
+            required = required_checks.get(
+                action["action"], ()
+            )
+
+            if not all(
+                checks.get(key) is True
+                for key in required
+            ):
+                return False
 
         if action["action"] == "ACTIVATE_BACKUP_AND_ISOLATE":
 
@@ -573,6 +616,24 @@ class ActionQueue:
             )
 
         if action["action"] == "VERIFY_STATUS":
+
+            step = action.get("step_number")
+
+            expected_states = {
+                2: (False, True),
+                5: (True, False)
+            }
+
+            expected = expected_states.get(step)
+
+            if expected is None:
+                return False
+
+            if status.get("primary_healthy") is not expected[0]:
+                return False
+
+            if status.get("backup_healthy") is not expected[1]:
+                return False
 
             return (
                 checks == status
@@ -640,6 +701,11 @@ class ActionQueue:
         if number not in (1, 2, 3, 4, 5):
             raise ValueError("Step execution not enabled")
 
+        if action["source"] == "REAL" and number > 2:
+            raise ValueError(
+                "Real recovery requires independent verification"
+            )
+
         step = steps[number - 1]
 
         if (
@@ -695,6 +761,15 @@ class ActionQueue:
 
             plan["status"] = "BLOCKED"
             plan["blocked_reason"] = "Action verification failed"
+
+        elif plan["source"] == "REAL" and number == 2:
+
+            plan["status"] = "BLOCKED"
+            plan["blocked_reason"] = (
+                "Containment verified. Backup remains active. "
+                "Real threat remediation and independent "
+                "verification required before recovery."
+            )
 
         elif number in (1, 2, 3, 4):
 

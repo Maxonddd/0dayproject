@@ -1,3 +1,6 @@
+from backend.city.city_decision_engine import CityDecisionEngine
+
+
 class CityDetectionEngine:
 
     def __init__(self, registry):
@@ -54,6 +57,26 @@ class CityDetectionEngine:
         event.risk_level = self.get_risk_level(
             event.risk_score
         )
+
+        event.risk_breakdown = {
+            "event_weight": self.event_weights[event.event_type],
+            "criticality": (
+                asset.criticality * 5
+                if self.event_weights[event.event_type] > 0
+                else 0
+            ),
+            "packet_rate": 15 if packet_rate > 1000 else 0,
+            "failed_connections": (
+                20 if failed_connections >= 10 else 0
+            ),
+            "total": event.risk_score
+        }
+
+        event.decision = CityDecisionEngine().evaluate(
+            event, asset
+        )
+
+        event.classification = event.decision["classification"]
 
         return event
 

@@ -1,4 +1,5 @@
 import os
+from contextlib import closing
 from getpass import getpass
 
 from backend.auth.auth_manager import AuthManager
@@ -12,7 +13,35 @@ ACCOUNTS = [
     ("field_tech_01", "FIELD_TECH"), # field technician: field tasks only
     ("city_manager", "MANAGER"),     # city manager: read-only macro view
     ("employee_01", "EMPLOYEE"),
+    # PR #14: system administration and per-asset access
+    ("sys_admin", "SYSTEM_ADMIN"),             # users + asset assignments
+    ("asset_operator_01", "ASSET_OPERATOR"),   # own systems: report / comment
+    ("asset_owner_01", "ASSET_OWNER"),         # own systems: read-only
 ]
+
+# Demo assignments (the admin can change them in "Users & operator reports").
+ASSET_ASSIGNMENTS = [
+    ("asset_operator_01", "CAM-001"),
+    ("asset_operator_01", "CAM-002"),
+    ("asset_operator_01", "IOT-002"),
+    ("asset_owner_01", "CAM-001"),
+    ("asset_owner_01", "CAM-002"),
+    ("asset_owner_01", "IOT-002"),
+]
+
+
+def assign_demo_assets(db):
+
+    with closing(db.connect()) as conn:
+        with conn:
+            for user_id, asset_id in ASSET_ASSIGNMENTS:
+                if not db.user_exists(user_id) or not db.user_exists("sys_admin"):
+                    continue
+                conn.execute("""
+                    INSERT OR IGNORE INTO asset_ownership (
+                        user_id, asset_id, assigned_by
+                    ) VALUES (?, ?, 'sys_admin')
+                """, (user_id, asset_id))
 
 
 def create_account(db, auth, user_id, role, password=None):
@@ -80,6 +109,8 @@ def main():
     for user_id, role in ACCOUNTS:
 
         create_account(db, auth, user_id, role, password=shared)
+
+    assign_demo_assets(db)
 
     print("\n=== Account Setup Completed ===")
 
