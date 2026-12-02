@@ -13,7 +13,18 @@ class ResponseEngine:
         source=None
     ):
 
-        if source not in ("SIMULATOR",):
+        if source == "AUTHENTICATION":
+            account = self.db.get_user(user_id)
+            allow_restriction = (
+                account is not None
+                and account["role"] in (
+                    "ASSET_OWNER", "ASSET_OPERATOR"
+                )
+                and self.risk_engine.calculate_risk(
+                    user_id, source
+                ) >= 80
+            )
+        elif source != "SIMULATOR":
             allow_restriction = False
 
         level = self.risk_engine.get_risk_level(

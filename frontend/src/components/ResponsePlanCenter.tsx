@@ -59,6 +59,13 @@ interface Incident {
 
 const API = "/api/response-plans";
 
+const MANAGED_ASSETS = [
+    "IT-001",
+    "CAM-001",
+    "CAM-002",
+    "IOT-002"
+];
+
 const labels = [
     "Activate Backup & Isolate",
     "Verify Containment",
@@ -152,6 +159,7 @@ export default function ResponsePlanCenter() {
     const [plans, setPlans] = useState<ResponsePlan[]>([]);
     const [incidents, setIncidents] = useState<Incident[]>([]);
     const [incidentId, setIncidentId] = useState("");
+    const [assetId, setAssetId] = useState("IT-001");
     const [selectedId, setSelectedId] = useState("");
 
     const [source, setSource] =
@@ -255,7 +263,7 @@ export default function ResponsePlanCenter() {
                     setIncidents(
                         data.incidents.filter(incident =>
                             incident.events.some(event =>
-                                event.asset_id === "IT-001" &&
+                                MANAGED_ASSETS.includes(event.asset_id) &&
                                 event.risk_score >= 65
                             )
                         )
@@ -317,8 +325,16 @@ export default function ResponsePlanCenter() {
     const service = lastResult?.service_status;
 
     const activePlan = plans.some(
-        item => !["CLOSED", "FAILED", "CANCELLED"].includes(
-            item.status
+        item => item.asset_id === assetId &&
+            !["CLOSED", "FAILED", "CANCELLED"].includes(
+                item.status
+            )
+    );
+
+    const eligibleIncidents = incidents.filter(
+        incident => incident.events.some(
+            event => event.asset_id === assetId &&
+                event.risk_score >= 65
         )
     );
 
@@ -363,7 +379,12 @@ export default function ResponsePlanCenter() {
 
     function generatePlan() {
 
-        if (!incidentId || !feedReady) return;
+        if (!incidentId || !feedReady ||
+            activePlan ||
+            !eligibleIncidents.some(
+                item => item.incident_id === incidentId
+            )
+        ) return;
 
         void execute(() => request<ResponsePlan>(
             `${API}/generate`,
@@ -374,7 +395,7 @@ export default function ResponsePlanCenter() {
                 },
                 body: JSON.stringify({
                     incident_id: incidentId,
-                    asset_id: "IT-001"
+                    asset_id: assetId
                 })
             }
         ));
@@ -385,7 +406,7 @@ export default function ResponsePlanCenter() {
         if (!plan) return;
 
         if (!window.confirm(
-            `Approve and execute ${plan.source} response plan for IT-001?`
+            `Approve and execute ${plan.source} response plan for ${plan.asset_id}?`
         )) return;
 
         const id = encodeURIComponent(plan.plan_id);
@@ -446,7 +467,7 @@ export default function ResponsePlanCenter() {
                         </h2>
 
                         <p className="text-sm text-slate-400">
-                            Human-approved orchestration · IT-001
+                            Human-approved multi-asset orchestration
                         </p>
                     </div>
                 </div>
@@ -478,7 +499,7 @@ export default function ResponsePlanCenter() {
 
                 <div className="flex flex-wrap gap-3">
 
-                    {(["REAL", "SIMULATION"] as const).map(mode => (
+                    {(["SIMULATION", "REAL"] as const).map(mode => (
 
                         <button
                             key={mode}
@@ -504,7 +525,7 @@ export default function ResponsePlanCenter() {
 
                 <p className="mt-3 text-xs text-slate-400">
                     Simulation evidence is valid only for the lab.
-                    Real incidents cannot use simulated recovery evidence.
+                    Real incidents stop after verified containment pending remediation.
                 </p>
 
                 {feedError && (
@@ -516,6 +537,22 @@ export default function ResponsePlanCenter() {
                 <div className="mt-4 flex flex-wrap gap-3">
 
                     <select
+                        value={assetId}
+                        disabled={busy}
+                        onChange={event => {
+                            setAssetId(event.target.value);
+                            setIncidentId("");
+                        }}
+                        className="rounded-lg border border-slate-700 bg-[#111827] p-3 text-sm"
+                    >
+                        {MANAGED_ASSETS.map(asset => (
+                            <option key={asset} value={asset}>
+                                {asset}
+                            </option>
+                        ))}
+                    </select>
+
+                    <select
                         value={incidentId}
                         disabled={!feedReady || busy}
                         onChange={event =>
@@ -525,10 +562,10 @@ export default function ResponsePlanCenter() {
                     >
 
                         <option value="">
-                            Select eligible IT-001 incident
+                            Select eligible incident
                         </option>
 
-                        {incidents.map(incident => (
+                        {eligibleIncidents.map(incident => (
 
                             <option
                                 key={incident.incident_id}
@@ -548,7 +585,7 @@ export default function ResponsePlanCenter() {
                             !feedReady ||
                             !incidentId ||
                             activePlan ||
-                            !incidents.some(
+                            !eligibleIncidents.some(
                                 item => item.incident_id === incidentId
                             )
                         }
@@ -561,7 +598,7 @@ export default function ResponsePlanCenter() {
 
                 {activePlan && (
                     <p className="mt-3 text-xs text-yellow-400">
-                        IT-001 already has an active response plan.
+                        {assetId} already has an active response plan.
                     </p>
                 )}
 
@@ -584,7 +621,7 @@ export default function ResponsePlanCenter() {
                             key={item.plan_id}
                             value={item.plan_id}
                         >
-                            {item.source} | {item.status} | {item.incident_id}
+                            {item.asset_id} | {item.source} | {item.status} | {item.incident_id}
                         </option>
                     ))}
 
@@ -741,7 +778,11 @@ export default function ResponsePlanCenter() {
                                     <div className="flex-1">
 
                                         <p className="font-bold">
-                                            {step.step}. {labels[step.step - 1] ?? step.action}
+                                            {step.step}. {
+                plan.source === "REAL" && step.step === 3
+                    ? "Independent Threat Verification Required"
+                    : labels[step.step - 1] ?? step.action
+            }
                                         </p>
 
                                         <p className={`text-xs ${statusColor(step.status)}`}>

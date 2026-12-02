@@ -36,7 +36,7 @@
     "dependencies": [
       "IT-001"
     ],
-    "backup_available": false
+    "backup_available": true
   },
   {
     "asset_id": "CAM-002",
@@ -47,7 +47,7 @@
       "CAM-001",
       "PWR-001"
     ],
-    "backup_available": false
+    "backup_available": true
   },
   {
     "asset_id": "IOT-001",
@@ -67,7 +67,7 @@
     "dependencies": [
       "IOT-001"
     ],
-    "backup_available": false
+    "backup_available": true
   },
   {
     "asset_id": "WTR-001",

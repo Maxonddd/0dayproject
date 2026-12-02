@@ -1,0 +1,96 @@
+{
+    "IT-001": {
+        "name": "Municipal Core Server",
+        "asset_type": "MUNICIPAL_IT",
+        "criticality": 5,
+        "dependencies": [],
+        "host": "127.0.0.1",
+        "primary_port": 9001,
+        "backup_port": 9002,
+        "backup_available": true
+    },
+    "TRF-001": {
+        "name": "Traffic Control Center",
+        "asset_type": "TRAFFIC",
+        "criticality": 5,
+        "dependencies": [
+            "IT-001"
+        ],
+        "host": "127.0.0.1",
+        "primary_port": 9011,
+        "backup_port": 9012,
+        "backup_available": true
+    },
+    "TRF-002": {
+        "name": "Main Junction Controller",
+        "asset_type": "TRAFFIC",
+        "criticality": 5,
+        "dependencies": [
+            "TRF-001"
+        ],
+        "host": "127.0.0.1",
+        "primary_port": 9021,
+        "backup_port": 9022,
+        "backup_available": true
+    },
+    "CAM-001": {
+        "name": "CCTV Control Center",
+        "asset_type": "CCTV",
+        "criticality": 4,
+        "dependencies": [
+            "IT-001"
+        ],
+        "host": "127.0.0.1",
+        "primary_port": 9031,
+        "backup_port": 9032,
+        "backup_available": true
+    },
+    "CAM-002": {
+        "name": "Main Junction Camera",
+        "asset_type": "CCTV",
+        "criticality": 3,
+        "dependencies": [
+            "CAM-001"
+        ],
+        "host": "127.0.0.1",
+        "primary_port": 9041,
+        "backup_port": 9042,
+        "backup_available": true
+    },
+    "IOT-001": {
+        "name": "Municipal IoT Gateway",
+        "asset_type": "IOT",
+        "criticality": 4,
+        "dependencies": [
+            "IT-001"
+        ],
+        "host": "127.0.0.1",
+        "primary_port": 9051,
+        "backup_port": 9052,
+        "backup_available": true
+    },
+    "IOT-002": {
+        "name": "Environmental Sensor",
+        "asset_type": "IOT",
+        "criticality": 2,
+        "dependencies": [
+            "IOT-001"
+        ],
+        "host": "127.0.0.1",
+        "primary_port": 9061,
+        "backup_port": 9062,
+        "backup_available": true
+    },
+    "WTR-001": {
+        "name": "Water Control Center",
+        "asset_type": "WATER",
+        "criticality": 5,
+        "dependencies": [
+            "IT-001"
+        ],
+        "host": "127.0.0.1",
+        "primary_port": 9071,
+        "backup_port": 9072,
+        "backup_available": true
+    }
+}

@@ -63,7 +63,8 @@ class CityRegistry:
                 name="CCTV Control Center",
                 asset_type="CCTV",
                 criticality=4,
-                dependencies=["IT-001"]
+                dependencies=["IT-001"],
+                backup_available=True
             )
         )
 
@@ -73,7 +74,8 @@ class CityRegistry:
                 name="Main Junction Camera",
                 asset_type="CCTV",
                 criticality=3,
-                dependencies=["CAM-001", "PWR-001"]
+                dependencies=["CAM-001", "PWR-001"],
+                backup_available=True
             )
         )
 
@@ -94,7 +96,8 @@ class CityRegistry:
                 name="Environmental Sensor",
                 asset_type="IOT",
                 criticality=2,
-                dependencies=["IOT-001"]
+                dependencies=["IOT-001"],
+                backup_available=True
             )
         )
 

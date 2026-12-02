@@ -1,5 +1,13 @@
 // See backend/auth/permissions.py
-export type UserRole = 'ANALYST' | 'OPERATOR' | 'FIELD_TECH' | 'MANAGER' | 'EMPLOYEE'
+export type UserRole =
+    | 'ANALYST' | 'OPERATOR' | 'FIELD_TECH' | 'MANAGER' | 'EMPLOYEE'
+    // added by PR #14: system administration and per-asset access
+    | 'SYSTEM_ADMIN' | 'ASSET_OPERATOR' | 'ASSET_OWNER'
+
+// Asset owner / operator: sees only the city systems assigned to them.
+export function isAssetRole(role: UserRole): boolean {
+    return role === 'ASSET_OPERATOR' || role === 'ASSET_OWNER'
+}
 
 export interface AuthUser {
     user_id: string

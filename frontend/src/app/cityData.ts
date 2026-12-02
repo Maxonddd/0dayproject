@@ -41,7 +41,8 @@ export type Route =
     | { page: "soc" }
     | { page: "citywide" }
     | { page: "tasks" }
-    | { page: "classic" };
+    | { page: "classic" }
+    | { page: "management" };
 
 export function parseHash(hash: string): Route {
     const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -60,6 +61,7 @@ export function parseHash(hash: string): Route {
         case "citywide": return { page: "citywide" };
         case "tasks": return { page: "tasks" };
         case "classic": return { page: "classic" };
+        case "management": return { page: "management" };
         default: return { page: "overview" };
     }
 }
@@ -137,6 +139,7 @@ export const MORE_LINKS: { route: Route; label: string }[] = [
     { route: { page: "assets" }, label: "City assets" },
     { route: { page: "soc" }, label: "SOC dashboard (classic)" },
     { route: { page: "classic" }, label: "Smart City Command Center" },
+    { route: { page: "management" }, label: "Users & operator reports" },
 ];
 
 export function sectionOf(page: Page): NavSection | undefined {

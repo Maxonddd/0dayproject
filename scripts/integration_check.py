@@ -73,7 +73,8 @@ def start_backend(tmp):
         f"db.create_user({user!r}, AuthManager().hash_password({password!r}), 'ANALYST')\n"
     )
     # one account per role, for the role / permission checks
-    for extra, role in (("it_operator", "OPERATOR"), ("it_field", "FIELD_TECH"), ("it_manager", "MANAGER")):
+    for extra, role in (("it_operator", "OPERATOR"), ("it_field", "FIELD_TECH"), ("it_manager", "MANAGER"),
+                        ("it_admin", "SYSTEM_ADMIN")):
         create_user += f"db.create_user({extra!r}, AuthManager().hash_password({password!r}), {role!r})\n"
     subprocess.run([sys.executable, "-c", create_user], cwd=ROOT, env=env, check=True)
 
@@ -349,6 +350,42 @@ def run_roles_and_gate(url, s, password, sim_key):
     step("districts and sectors rolled up", len(view.get("districts", [])) >= 4 and len(view.get("sectors", [])) >= 5,
          f"{len(view.get('districts', []))} districts, {len(view.get('sectors', []))} sectors")
     step("residents affected estimated", "residents_affected" in view, f"{view.get('residents_affected')} of {view.get('residents_total')}")
+    s.post(url + "/integration/simulation/reset", timeout=5)
+
+    print("\n13. System admin and asset owners (PR #14)")
+    admin, r = login_as(url, "it_admin", password)
+    step("system admin login", r.ok and r.json().get("role") == "SYSTEM_ADMIN", r.json().get("role_label", "") if r.ok else r.text)
+    step("system admin sees the city", admin.get(url + "/city/simulation/status", timeout=5).ok)
+    step("SOC commander cannot manage users (403)", s.get(url + "/auth/admin/users", timeout=5).status_code == 403)
+    for user_id, role in (("it_asset_op", "ASSET_OPERATOR"), ("it_asset_owner", "ASSET_OWNER")):
+        r = admin.post(url + "/auth/admin/users", json={"user_id": user_id, "password": password, "role": role}, timeout=5)
+        step(f"admin creates {role}", r.status_code == 201, r.text[:80] if r.status_code != 201 else "")
+        r = admin.post(url + "/auth/admin/assignments", json={"user_id": user_id, "asset_id": "CAM-002"}, timeout=5)
+        step(f"admin assigns CAM-002 to {role}", r.ok, r.text[:80] if not r.ok else "")
+    asset_op, _ = login_as(url, "it_asset_op", password)
+    owner, _ = login_as(url, "it_asset_owner", password)
+    r = asset_op.get(url + "/city/my-assets", timeout=5)
+    mine = [a["asset_id"] for a in r.json().get("assets", [])] if r.ok else []
+    step("asset operator sees only their own system", mine == ["CAM-002"], ", ".join(mine))
+    step("asset operator cannot open another system (403)", asset_op.get(url + "/city/my-assets/WTR-001", timeout=5).status_code == 403)
+    step("asset operator cannot open the SOC dashboard (403)", asset_op.get(url + "/city/simulation/status", timeout=5).status_code == 403)
+    requests.post(url + "/integration/simulation/events/batch", headers=sim, json={"events": [
+        {"asset_id": "CAM-002", "event_type": "UNAUTHORIZED_ACCESS", "details": "admin login from unknown address"}]}, timeout=5)
+    r = asset_op.get(url + "/city/my-assets/CAM-002?source=SIMULATION", timeout=5)
+    detail = r.json() if r.ok else {}
+    events = detail.get("events", [])
+    step("events carry a cyber / operational classification", bool(events) and events[-1].get("classification") == "CYBER",
+         events[-1].get("classification", "") if events else r.text[:80])
+    incident_id = detail["incidents"][0]["incident_id"] if detail.get("incidents") else None
+    r = asset_op.post(url + "/city/my-assets/CAM-002/assistance", json={
+        "action_type": "COMMENT", "source": "SIMULATION", "incident_id": incident_id,
+        "content": "Cabinet on pole 3 was found open"}, timeout=5)
+    step("asset operator comments on the incident", r.ok, r.text[:80] if not r.ok else "")
+    r = owner.post(url + "/city/my-assets/CAM-002/assistance", json={
+        "action_type": "REPORT", "source": "SIMULATION", "content": "x"}, timeout=5)
+    step("asset owner is read-only (403)", r.status_code == 403, f"HTTP {r.status_code}")
+    r = op.get(url + "/city/assistance-inbox", timeout=5)
+    step("SOC sees the operator's comment in the inbox", r.ok and any(x["asset_id"] == "CAM-002" for x in r.json()))
     s.post(url + "/integration/simulation/reset", timeout=5)
 
 

@@ -30,4 +30,7 @@ export const ROLE_TEXT: Record<string, { label: string; can: string; cannot?: st
     },
     FIELD_TECH: { label: "Field technician", can: "Your field tasks." },
     EMPLOYEE: { label: "Municipal employee", can: "Employee workspace." },
+    SYSTEM_ADMIN: { label: "System administrator", can: "Full control, plus users and asset assignments." },
+    ASSET_OPERATOR: { label: "Asset operator", can: "Your assigned systems: report, comment and recommend." },
+    ASSET_OWNER: { label: "Asset owner", can: "Your assigned systems (read-only)." },
 };

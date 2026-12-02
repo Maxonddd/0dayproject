@@ -366,7 +366,7 @@ async def get_user_permissions(
 ):
 
     if (
-        current_user["role"] != "ANALYST"
+        current_user["role"] not in ("ANALYST", "SYSTEM_ADMIN")
         and current_user["user_id"] != user_id
     ):
 

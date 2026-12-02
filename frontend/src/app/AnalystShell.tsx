@@ -19,6 +19,7 @@ import Overview from "../pages/Overview";
 import Recovery from "../pages/Recovery";
 import CityWide from "../pages/CityWide";
 import FieldTasks from "../pages/FieldTasks";
+import ManagementPanel from "../components/ManagementPanel";
 import type { AuthUser } from "../auth/auth";
 import { ROLE_TEXT, UserContext } from "./user";
 
@@ -37,18 +38,19 @@ export default function AnalystShell({ user, onLogout, socView }: {
     return (
         <UserContext.Provider value={user}>
             <CityDataProvider>
-                <Shell userId={user.user_id} role={user.role} onLogout={onLogout} socView={socView} />
+                <Shell user={user} onLogout={onLogout} socView={socView} />
             </CityDataProvider>
         </UserContext.Provider>
     );
 }
 
-function Shell({ userId, role, onLogout, socView }: {
-    userId: string;
-    role: string;
+function Shell({ user, onLogout, socView }: {
+    user: AuthUser;
     onLogout: () => void;
     socView: React.ReactNode;
 }) {
+    const userId = user.user_id;
+    const role = user.role;
     const [route, setRoute] = useState<Route>(() =>
         // the city manager starts on the city-wide (macro) view
         !window.location.hash && role === "MANAGER" ? { page: "citywide" } : parseHash(window.location.hash));
@@ -74,7 +76,7 @@ function Shell({ userId, role, onLogout, socView }: {
 
     const openCount = incidents.filter(i => i.open).length;
     const alertCount = alerts.filter(a => a.open).length;
-    const classic = route.page === "soc" || route.page === "classic";
+    const classic = route.page === "soc" || route.page === "classic" || route.page === "management";
 
     let page: React.ReactNode;
     switch (route.page) {
@@ -89,10 +91,11 @@ function Shell({ userId, role, onLogout, socView }: {
         case "prioritization": page = <Prioritization />; break;
         case "logs": page = <LiveLogs />; break;
         case "story": page = <IncidentStory id={route.id} />; break;
-        case "soc": page = role === "ANALYST" ? socView : <Overview />; break;
+        case "soc": page = role === "ANALYST" || role === "SYSTEM_ADMIN" ? socView : <Overview />; break;
         case "citywide": page = <CityWide />; break;
         case "tasks": page = <FieldTasks />; break;
         case "classic": page = <CityDashboard />; break;
+        case "management": page = <ManagementPanel user={user} />; break;
         default: page = <Overview />;
     }
 
