@@ -39,6 +39,13 @@ how long each service was down or ran on backup, resident-minutes without
 service, the model's holdout accuracy and the false alarms stopped before any
 isolation (`GET /integration/results`).
 
+Short version (about 35 s, the whole system at a glance):
+`python scripts/demo_run.py --quick`. The false alarm runs first, on the
+environmental sensor IOT-002 (`ml_replay.py --asset IOT-002`), which shares no
+asset, address or dependency with the domino systems, so it stays its own
+incident with no waiting; then the domino attack runs at 4x speed without
+resetting the city.
+
 ## 2. Roles: each user has an account and permitted actions
 
 `backend/auth/permissions.py` (enforced on every endpoint):

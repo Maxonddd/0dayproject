@@ -5,6 +5,12 @@ the false alarm, without the two ever merging into one incident.
     python scripts/demo_run.py                 # domino, wait 150 s, false alarm (ML pick 54)
     python scripts/demo_run.py --wait 180      # longer gap if you talk slowly
     python scripts/demo_run.py --no-false-alarm
+    python scripts/demo_run.py --quick         # ~35 s: false alarm first, then a fast domino
+
+Quick mode is for a 30-40 second walk through the whole system: the false
+alarm runs first (on the environmental sensor IOT-002, which no domino system
+depends on, so the two stay separate incidents with no waiting), then the
+domino attack at 4x speed without resetting the city.
 
 Why the wait: the correlation engine groups events that are less than 120 s
 apart into one incident. The false alarm must start at least that long after
@@ -69,6 +75,10 @@ def main():
     p.add_argument("--speed", type=float, default=1.0, help="domino speed (passed to city_log_attack.py)")
     p.add_argument("--pick", type=int, default=54, help="ML incident to replay as the false alarm")
     p.add_argument("--no-false-alarm", action="store_true")
+    p.add_argument("--quick", action="store_true",
+                   help="~35 s: false alarm first (on IOT-002), then the domino at 4x speed, no wait")
+    p.add_argument("--quick-asset", default="IOT-002",
+                   help="system the quick false alarm lands on (must not be linked to the domino systems)")
     p.add_argument("--api", default="http://127.0.0.1:8000")
     a = p.parse_args()
     if a.wait < CORRELATION_WINDOW:
@@ -78,6 +88,10 @@ def main():
     env = load_env()
     env["SENTINEL_API"] = a.api
     py = sys.executable
+
+    if a.quick:
+        quick(a, env, py)
+        return
 
     say("\n== 1/2  Domino attack: camera -> server -> traffic -> power -> water ==")
     run([py, "simulator/city_log_attack.py", "--scenario", "domino", "--speed", str(a.speed), "--api", a.api], env)
@@ -93,6 +107,20 @@ def main():
     say("\n== 2/2  False alarm: a vendor firmware update that looks suspicious ==")
     run([py, "simulator/ml_replay.py", "--pick", str(a.pick), "--no-reset", "--api", a.api], env)
     say("Done. Show the new incident marked 'Likely false alarm' (isolation blocked), then Results.", "32")
+
+
+def quick(a, env, py):
+    start = time.time()
+    if (ROOT / "unified_log.csv").exists() and not a.no_false_alarm:
+        say("\n== 1/2  False alarm: a vendor firmware update (flagged, isolation blocked) ==")
+        run([py, "simulator/ml_replay.py", "--pick", str(a.pick), "--delay", "0.15",
+             "--asset", a.quick_asset, "--api", a.api], env)   # resets the city first
+    else:
+        say("unified_log.csv is not in the repo root, so the quick run skips the false alarm.", "33")
+    say("\n== 2/2  Domino attack at 4x speed: camera -> server -> traffic -> power -> water ==")
+    run([py, "simulator/city_log_attack.py", "--scenario", "domino", "--speed", str(max(a.speed, 4.0)),
+         "--no-reset", "--quiet", "--api", a.api], env)
+    say(f"Done in {time.time() - start:.0f} s. Two incidents: the false alarm (blocked) and the attack (confirmed).", "32")
 
 
 if __name__ == "__main__":
