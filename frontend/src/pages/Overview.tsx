@@ -5,6 +5,7 @@ import { hrefFor, navigate, useCityData } from "../app/cityData";
 import { useNow } from "../app/useNow";
 import { cityState, percentColor } from "../app/incidents";
 import IncidentCard from "../components/IncidentCard";
+import ControlLoop from "../components/ControlLoop";
 import AssetDetailPanel from "../components/AssetDetailPanel";
 import RecoveryCityMap from "../components/RecoveryCityMap";
 import { Card, CityStateBanner, Empty, PageTitle, ProgressBar, StatCard } from "../components/ui";
@@ -36,7 +37,7 @@ export default function Overview() {
                         <p className="font-semibold text-ink">
                             {open.length === 1 ? "1 open incident" : `${open.length} open incidents`}: {open[0].code} · {open[0].title}
                         </p>
-                        <p className="text-sm text-slate-500">Find out if it is an attack or a fault, isolate what is needed, then restore in priority order.</p>
+                        <p className="text-sm text-slate-500">First verify it is real (not a false alarm), then find out if it is an attack or a fault, isolate what is needed and restore in priority order.</p>
                     </div>
                     <a href={hrefFor({ page: "story", id: open[0].incident.incident_id })}
                         className="flex items-center gap-1.5 rounded-lg bg-recovery px-4 py-2 text-sm font-semibold text-white">
@@ -46,6 +47,11 @@ export default function Overview() {
                         className="rounded-lg border border-slate-300 bg-card px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">
                         Recovery queue
                     </a>
+                    <div className="w-full">
+                        <ControlLoop incident={open[0].incident} compact
+                            verification={city.verifications?.find(v => v.incident_id === open[0].incident.incident_id)}
+                            tasks={city.tasks ?? []} />
+                    </div>
                 </div>
             ) : (
                 <div className="mb-5 rounded-2xl border border-green-200 bg-green-50 px-5 py-4 text-sm text-healthy">

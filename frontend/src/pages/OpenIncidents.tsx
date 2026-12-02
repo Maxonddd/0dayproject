@@ -7,11 +7,13 @@ import CloseIncidentDialog from "../components/CloseIncidentDialog";
 import IncidentCard from "../components/IncidentCard";
 import { Empty, Notice, PageTitle } from "../components/ui";
 import { useNow } from "../app/useNow";
+import { useCan } from "../app/user";
 
 
 export function IncidentList({ open }: { open: boolean }) {
     const { incidents, refresh } = useCityData();
     const now = useNow();
+    const can = useCan();
     const [closing, setClosing] = useState<IncidentView | null>(null);
     const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
     const list = incidents.filter(i => i.open === open);
@@ -31,7 +33,7 @@ export function IncidentList({ open }: { open: boolean }) {
                         {list.map(i => (
                             <div key={i.incident.incident_id} className="flex flex-col">
                                 <IncidentCard incident={i} now={now} />
-                                {open && (
+                                {open && can("incident:close") && (
                                     <button onClick={() => setClosing(i)}
                                         className="mt-1.5 flex items-center justify-center gap-1.5 self-end rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-ink">
                                         <XCircle size={14} /> Close incident

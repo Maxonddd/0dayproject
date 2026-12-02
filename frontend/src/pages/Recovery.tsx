@@ -20,9 +20,11 @@ import {
 } from "../recovery/recoveryModel";
 import type { RecoveryStage } from "../recovery/recoveryModel";
 import { Playbook } from "./IncidentDetails";
+import { useCan } from "../app/user";
 
 
 export default function Recovery() {
+    const can = useCan();
     const { city, incidents, backendOrder, refresh } = useCityData();
     const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
     const [busy, setBusy] = useState(false);
@@ -54,10 +56,10 @@ export default function Recovery() {
         <>
             <PageTitle title="Recovery Queue" subtitle="Contain, restore and verify city services in priority order"
                 right={<div className="flex gap-2">
-                    <button onClick={() => setRunPlan(true)} disabled={!queue.some(q => !q.blockedBy.length)}
+                    {can("response:execute") && <button onClick={() => setRunPlan(true)} disabled={!queue.some(q => !q.blockedBy.length)}
                         className="flex items-center gap-2 rounded-lg bg-recovery px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">
                         <PlayCircle size={15} /> Execute plan
-                    </button>
+                    </button>}
                     <button onClick={reset} disabled={busy}
                         className="flex items-center gap-2 rounded-lg border border-slate-300 bg-card px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40">
                         <RotateCcw size={15} /> Reset demo

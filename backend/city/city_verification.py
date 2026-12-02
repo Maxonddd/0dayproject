@@ -132,9 +132,12 @@ def assess(engine, incident):
           ("Not working: " + ", ".join(down)) if down else "Every system still answers its health check")
 
     # planned / routine activity recognised by the ML model (against)
+    # (only when every event of the incident is such routine work)
     routine = sorted({scenario.replace("_", " ") for is_attack, scenario in ml
                       if not is_attack and scenario in ROUTINE_SCENARIOS})
-    if routine and len(routine) == len({sc for a, sc in ml if not a}) and not any(a for a, _ in ml):
+    all_routine = bool(events) and all(
+        _ml(e["rule"]) and not _ml(e["rule"])[0] and _ml(e["rule"])[1] in ROUTINE_SCENARIOS for e in events)
+    if routine and all_routine:
         checks.append({
             "key": "routine_activity", "label": "Routine / planned activity", "passed": False, "points": -40,
             "detail": "The ML model recognises this as routine work: " + ", ".join(routine),

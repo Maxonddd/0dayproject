@@ -9,6 +9,7 @@ import { useIntegration } from "../../app/useIntegration";
 import type { PluginInfo, QueueRow } from "../../app/useIntegration";
 import RecoveryOrderTable from "../../components/RecoveryOrderTable";
 import { Badge, Card, Empty, PageTitle } from "../../components/ui";
+import { useCan } from "../../app/user";
 
 
 interface PlanStep {
@@ -61,6 +62,7 @@ const FACTORS = [
 // Recovery role 1: the dependency-aware recovery order, in its own folder so
 // it can be moved elsewhere later without touching the other pages.
 export default function Prioritization() {
+    const can = useCan();
     const { data, error } = useIntegration<[{ plugins: Record<string, PluginInfo> }, QueueRow[], Plan, CityPriority[]]>(["status", "recovery-queue?mode=simulation", "/api/city/simulation/recovery-plan", "/api/city/simulation/recovery-priorities"]);
     const prioritizer = data?.[0].plugins.recovery_prioritizer;
     const queue = data?.[1] ?? [];
@@ -79,8 +81,8 @@ export default function Prioritization() {
             {prioritizer?.error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-critical">Algorithm failed to load, using the built-in order: {prioritizer.error}</div>}
 
             <RecoveryOrderTable queue={queue} prioritizer={prioritizer}
-                onExecute={(q, name) => setTarget({ assetId: q.asset_id, label: name })}
-                actions={
+                onExecute={can("response:execute") ? (q, name) => setTarget({ assetId: q.asset_id, label: name }) : undefined}
+                actions={can("response:execute") &&
                     <button disabled={!runnable} onClick={() => setTarget({
                         assetId: null, label: "the whole recovery plan",
                         order: queue.map(q => ({ asset_id: q.asset_id, name: assetName(q.asset_id) })),

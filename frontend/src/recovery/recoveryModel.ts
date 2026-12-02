@@ -18,6 +18,10 @@ export interface CityAsset {
     backup_available: boolean;
     backup_active: boolean;
     last_updated?: string;
+    district?: string;
+    sector?: string;
+    location?: string;
+    residents_served?: number;
 }
 
 export interface CityEvent {
@@ -103,6 +107,9 @@ export interface CityStatus {
     action_history?: ActionRecord[];
     recovery_priorities?: RecoveryPriorityItem[];
     recovery_plan?: RecoveryPlanData;
+    verifications?: import("../app/verification").Verification[];
+    tasks?: import("../app/verification").FieldTask[];
+    maintenance_windows?: Record<string, { until: string; note: string; by: string }>;
 }
 
 // From backend/city/city_priority_engine.py

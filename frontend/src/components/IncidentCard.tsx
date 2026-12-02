@@ -6,6 +6,7 @@ import type { IncidentView } from "../app/incidents";
 import { formatDuration } from "../recovery/recoveryModel";
 
 import { Badge } from "./ui";
+import VerificationBadge from "./VerificationBadge";
 
 
 // Compact row (Overview "Recent incidents") or full card (incident lists).
@@ -25,7 +26,8 @@ export default function IncidentCard({ incident, compact = false, now }: {
                 <div className="min-w-0 flex-1">
                     <p className="text-xs font-medium text-slate-400">{incident.code}</p>
                     <p className="truncate font-semibold text-ink">{incident.title}</p>
-                    <div className="mt-1"><Badge className={SEVERITY_BADGE[incident.severity]}>{incident.severity}</Badge></div>
+                    <div className="mt-1 flex flex-wrap gap-1.5"><Badge className={SEVERITY_BADGE[incident.severity]}>{incident.severity}</Badge>
+                        {incident.open && <VerificationBadge incidentId={incident.incident.incident_id} />}</div>
                 </div>
                 <div className="text-right">
                     <Badge className={STAGE_BADGE[incident.stage]}>{incident.stage}</Badge>
@@ -49,6 +51,7 @@ export default function IncidentCard({ incident, compact = false, now }: {
             <p className="mt-2 text-sm text-slate-500">
                 {incident.incident.event_count} events · {incident.services.join(", ")}
             </p>
+            {incident.open && <div className="mt-2"><VerificationBadge incidentId={incident.incident.incident_id} /></div>}
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200">
                 <div className={`h-full rounded-full ${incident.open ? "bg-recovery" : "bg-healthy"} transition-all duration-700`}
                     style={{ width: `${incident.progress}%` }} />

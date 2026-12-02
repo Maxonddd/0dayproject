@@ -29,6 +29,19 @@ while reducing cybersecurity risk.
 - Role-based access control
 - Agent API key authentication
 
+## Verify before acting, roles, field tasks, scale
+
+- **False-alarm gate:** every incident is verified (confirmed / needs verification /
+  likely false alarm) from independent evidence before anything is isolated.
+- **Roles:** SOC commander, SOC operator, field technician, city manager, each with
+  its own account and permitted actions (`python -m backend.auth.seed_users`).
+- **Field tasks:** step-by-step tasks with alerts for the technician; the report
+  flows back into the incident.
+- **Command & control loop** per incident, and a **city-wide (macro) view**.
+- **Scale:** `python scripts/scale_benchmark.py` (~100,000 log lines/s per pipeline).
+
+See [docs/CONTROL_LOOP.md](docs/CONTROL_LOOP.md) and [docs/SCALE.md](docs/SCALE.md).
+
 ## Architecture
 
 Telemetry Simulator / Log Agent

@@ -122,10 +122,13 @@ export default function ExecutionDialog({ target, onClose, onDone }: {
                                         {r.contained_first && <Badge className="bg-orange-50 text-high">contained first</Badge>}
                                         {r.recovered
                                             ? <Badge className="bg-green-50 text-healthy">recovered</Badge>
+                                            : r.gated ? <Badge className="bg-amber-50 text-warning">skipped: verify first</Badge>
                                             : <Badge className="bg-red-50 text-critical">{r.reason || "not recovered"}</Badge>}
                                         {r.continuity_after !== undefined && <span className="ml-auto text-xs text-slate-500">continuity {r.continuity_after}%</span>}
                                     </div>
-                                    <RecoveryExecution steps={r.execution} />
+                                    {r.gated
+                                        ? <p className="text-sm text-warning">{r.reason}</p>
+                                        : <RecoveryExecution steps={r.execution} />}
                                 </div>
                             ))}
                         </div>
