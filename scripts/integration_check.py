@@ -175,6 +175,15 @@ def run(url, user, password, sim_key, role_password=None):
     statuses = [i.get("status") for i in city["incidents"]]
     step("incident resolved", statuses and all(x == "RESOLVED" for x in statuses), ", ".join(map(str, statuses)))
 
+    r = s.get(url + "/integration/results", timeout=10)
+    res = r.json() if r.ok else {}
+    dt = res.get("downtime", {})
+    step("results: service downtime measured", r.ok and dt.get("systems") and dt.get("resident_minutes", 0) > 0,
+         f"{len(dt.get('systems', []))} systems, {dt.get('resident_minutes')} resident-minutes, lowest continuity {dt.get('lowest_continuity')}%"
+         if r.ok else r.text)
+    model = (res.get("accuracy") or {}).get("model") or {}
+    step("results: model accuracy shown", bool(model.get("accuracy")), f"accuracy {model.get('accuracy')}")
+
     print("\n7. Close incidents by hand")
     s.post(url + "/integration/simulation/reset", timeout=5)
     requests.post(url + "/city/simulation/telemetry", headers={"X-Simulation-Key": sim_key},

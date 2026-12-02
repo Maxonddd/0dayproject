@@ -243,6 +243,15 @@ async def get_incident_stories(mode: str = "simulation", analyst: dict = Depends
     return {"metrics": average_metrics(stories), "stories": stories}
 
 
+@router.get("/results")
+async def get_results(mode: str = "simulation", analyst: dict = Depends(require_permission("city:view"))):
+    """Service downtime (and downtime avoided on backup) plus detection accuracy."""
+    from backend.city.city_incident_story import average_metrics
+    from backend.city.city_results import results_summary
+    engine = engine_for(mode)
+    return {"metrics": average_metrics(_stories(engine, mode)), **results_summary(engine)}
+
+
 @router.get("/incident-story/{incident_id}")
 async def get_incident_story(incident_id: str, mode: str = "simulation", analyst: dict = Depends(require_permission("city:view"))):
     engine = engine_for(mode)
